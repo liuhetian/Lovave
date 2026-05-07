@@ -1,11 +1,14 @@
 import { Mic2, MousePointer2, Hand } from 'lucide-react'
 import { useUIStore } from '../store/uiStore'
+import { useTasksStore } from '../store/tasksStore'
+import { TaskQueueBar } from './TaskQueueBar'
 
 export function BottomBar() {
   const libraryOpen = useUIStore((s) => s.libraryOpen)
   const toggleLibrary = useUIStore((s) => s.toggleLibrary)
   const toolMode = useUIStore((s) => s.toolMode)
   const setToolMode = useUIStore((s) => s.setToolMode)
+  const hasTasks = useTasksStore((s) => s.tasks.length > 0)
 
   return (
     <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-40 bg-white/95 backdrop-blur border border-gray-200 rounded-2xl shadow-md px-1.5 py-1.5 flex items-center gap-1">
@@ -45,6 +48,12 @@ export function BottomBar() {
         <Mic2 size={16} />
         音色库
       </button>
+      {hasTasks && (
+        <>
+          <div className="w-px h-6 bg-gray-200 mx-1" />
+          <TaskQueueBar />
+        </>
+      )}
     </div>
   )
 }

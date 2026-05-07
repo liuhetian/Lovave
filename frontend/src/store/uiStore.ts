@@ -1,11 +1,17 @@
 import { create } from 'zustand'
 import type { ReactElement } from 'react'
+import type { CompositionPlan } from '../types'
 
 export interface MarqueeBox {
   x0: number
   y0: number
   x1: number
   y1: number
+}
+
+export interface CompositionPlanCtx {
+  textNodeId: string
+  plan: CompositionPlan
 }
 
 export interface ContextMenuItem {
@@ -32,6 +38,7 @@ interface UIState {
   generateDialogNodeId: string | null
   batchGenerateNodeIds: string[] | null
   contextMenu: ContextMenuState | null
+  compositionPlanCtx: CompositionPlanCtx | null
   toolMode: ToolMode
 
   setEditingNode: (id: string | null) => void
@@ -43,6 +50,8 @@ interface UIState {
   closeGenerateDialog: () => void
   openBatchGenerateDialog: (ids: string[]) => void
   closeBatchGenerateDialog: () => void
+  openCompositionPlanDialog: (ctx: CompositionPlanCtx) => void
+  closeCompositionPlanDialog: () => void
   showContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void
   hideContextMenu: () => void
   setToolMode: (m: ToolMode) => void
@@ -56,6 +65,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   generateDialogNodeId: null,
   batchGenerateNodeIds: null,
   contextMenu: null,
+  compositionPlanCtx: null,
   toolMode: 'select',
 
   setEditingNode: (id) => set({ editingNodeId: id }),
@@ -67,6 +77,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   closeGenerateDialog: () => set({ generateDialogNodeId: null }),
   openBatchGenerateDialog: (ids) => set({ batchGenerateNodeIds: ids }),
   closeBatchGenerateDialog: () => set({ batchGenerateNodeIds: null }),
+  openCompositionPlanDialog: (ctx) => set({ compositionPlanCtx: ctx }),
+  closeCompositionPlanDialog: () => set({ compositionPlanCtx: null }),
   showContextMenu: (x, y, items) => set({ contextMenu: { x, y, items } }),
   hideContextMenu: () => set({ contextMenu: null }),
   setToolMode: (m) => set({ toolMode: m }),

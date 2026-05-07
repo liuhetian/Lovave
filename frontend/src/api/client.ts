@@ -9,7 +9,12 @@ export async function api<T>(
   init: RequestInit = {},
 ): Promise<T> {
   const headers = new Headers(init.headers)
-  if (init.body && !headers.has('Content-Type')) {
+  // only default to JSON for non-FormData bodies; FormData must keep the
+  // browser-generated multipart Content-Type with its boundary, otherwise the
+  // server can't parse the form and required fields like `file` go missing.
+  const isFormData =
+    typeof FormData !== 'undefined' && init.body instanceof FormData
+  if (init.body && !isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
   }
   const res = await fetch(path, { ...init, headers })
@@ -22,3 +27,6 @@ export async function api<T>(
   if (ct.includes('application/json')) return (await res.json()) as T
   return (await res.text()) as unknown as T
 }
+
+export const isAbortError = (e: unknown): boolean =>
+  e instanceof DOMException && e.name === 'AbortError'

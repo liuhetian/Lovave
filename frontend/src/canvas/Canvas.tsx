@@ -32,8 +32,13 @@ import {
   Download,
   ChevronsDownUp,
   ChevronsUpDown,
+  Music,
+  Layers,
+  ListTree,
 } from 'lucide-react'
 import { downloadZip } from '../api/audio'
+import { generateMusicPlan } from '../api/generate'
+import { runStemSeparation } from './nodes/musicActions'
 
 type DragMode = 'none' | 'pending' | 'pan' | 'marquee' | 'drag'
 
@@ -115,6 +120,7 @@ export function Canvas() {
   const showContextMenu = useUIStore((s) => s.showContextMenu)
   const openGenerateDialog = useUIStore((s) => s.openGenerateDialog)
   const openBatchGenerateDialog = useUIStore((s) => s.openBatchGenerateDialog)
+  const openCompositionPlanDialog = useUIStore((s) => s.openCompositionPlanDialog)
   const toolMode = useUIStore((s) => s.toolMode)
   const removeNodes = useCanvasStore((s) => s.removeNodes)
   const wantsPan = spaceDown || toolMode === 'pan'
@@ -459,44 +465,91 @@ export function Canvas() {
 
       const target = selNodes[0]
       const isText = target?.kind === 'text'
-      const isGeneratable =
+      const isSpeechLike =
         isText &&
         (target.subtype === 'speech' || target.subtype === 'voice_desc')
+      const isMusicText =
+        isText &&
+        (target.subtype === 'music_desc' ||
+          target.subtype === 'music_lyrics')
       const isDownloadable =
         target?.kind === 'audio' && !!target.filename && !!projectName
       const dlFilename =
         target?.kind === 'audio' ? (target.filename ?? null) : null
       const dlExport =
         target?.kind === 'audio' ? (target.exportName ?? null) : null
-      showContextMenu(e.clientX, e.clientY, [
-        {
+      const isMusicAudio =
+        target?.kind === 'audio' &&
+        target.subtype === 'music' &&
+        !!target.filename
+      const items = [] as import('../store/uiStore').ContextMenuItem[]
+      if (isSpeechLike) {
+        items.push({
           label: '生成…',
           icon: <Sparkles size={14} />,
-          disabled: !isGeneratable,
           onClick: () => openGenerateDialog(id),
-        },
-        ...(isDownloadable
-          ? [
-              {
-                label: '下载',
-                icon: <Download size={14} />,
-                onClick: () => {
-                  if (!projectName || !dlFilename) return
-                  downloadZip({
-                    projectName,
-                    items: [{ filename: dlFilename, exportName: dlExport }],
-                  }).catch((err) => alert(`下载失败：${String(err)}`))
-                },
-              },
-            ]
-          : []),
-        {
-          label: '删除',
-          icon: <Trash2 size={14} />,
-          danger: true,
-          onClick: () => removeNodes([id]),
-        },
-      ])
+        })
+      }
+      if (isMusicText && isText) {
+        const textNode = target as TextNode
+        const isLyrics = textNode.subtype === 'music_lyrics'
+        items.push({
+          label: isLyrics ? '生成音乐(带人声)…' : '生成音乐…',
+          icon: <Music size={14} />,
+          onClick: () => openGenerateDialog(id),
+        })
+        items.push({
+          label: '生成结构(plan)…',
+          icon: <ListTree size={14} />,
+          onClick: () => {
+            void (async () => {
+              try {
+                const overrides = textNode.paramOverrides ?? {}
+                const plan = await generateMusicPlan({
+                  prompt: textNode.text.trim() || textNode.subtype,
+                  lengthMs: overrides.lengthMs,
+                })
+                openCompositionPlanDialog({
+                  textNodeId: textNode.id,
+                  plan,
+                })
+              } catch (err) {
+                alert(`生成 plan 失败：${String(err)}`)
+              }
+            })()
+          },
+        })
+      }
+      if (isDownloadable) {
+        items.push({
+          label: '下载',
+          icon: <Download size={14} />,
+          onClick: () => {
+            if (!projectName || !dlFilename) return
+            downloadZip({
+              projectName,
+              items: [{ filename: dlFilename, exportName: dlExport }],
+            }).catch((err) => alert(`下载失败：${String(err)}`))
+          },
+        })
+      }
+      if (isMusicAudio && target.kind === 'audio') {
+        const audioNode = target as AudioNode
+        items.push({
+          label: '分轨',
+          icon: <Layers size={14} />,
+          onClick: () => {
+            void runStemSeparation(audioNode)
+          },
+        })
+      }
+      items.push({
+        label: '删除',
+        icon: <Trash2 size={14} />,
+        danger: true,
+        onClick: () => removeNodes([id]),
+      })
+      showContextMenu(e.clientX, e.clientY, items)
       return
     }
 

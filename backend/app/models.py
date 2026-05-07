@@ -22,6 +22,36 @@ class AudioSource(BaseModel):
     finalParams: VoiceParams
 
 
+# ---------- music ----------
+
+
+class MusicSection(BaseModel):
+    sectionName: str
+    durationMs: int = Field(ge=3000, le=120000)
+    lines: list[str] = Field(default_factory=list)
+    positiveLocalStyles: list[str] = Field(default_factory=list)
+    negativeLocalStyles: list[str] = Field(default_factory=list)
+
+
+class CompositionPlan(BaseModel):
+    positiveGlobalStyles: list[str] = Field(default_factory=list)
+    negativeGlobalStyles: list[str] = Field(default_factory=list)
+    sections: list[MusicSection] = Field(default_factory=list)
+
+
+class MusicSource(BaseModel):
+    prompt: str | None = None
+    compositionPlan: CompositionPlan | None = None
+    lengthMs: int | None = None
+    forceInstrumental: bool = False
+    modelId: str = "music_v1"
+
+
+class StemSource(BaseModel):
+    parentFilename: str
+    stem: str  # e.g. vocals, drums, bass, other
+
+
 # ---------- canvas nodes ----------
 
 NodeStatus = Literal["idle", "pending", "ready", "failed"]
@@ -59,6 +89,8 @@ class AudioNode(_BaseNode):
     subtype: AudioSubtype
     filename: str | None = None
     source: AudioSource | None = None
+    musicSource: MusicSource | None = None
+    stemSource: StemSource | None = None
     status: NodeStatus | None = None
     exportName: str | None = None
     collapsed: bool | None = None
@@ -120,6 +152,31 @@ class VoiceDesignReq(BaseModel):
     description: str
     name: str
     sampleText: str | None = None
+
+
+class GenerateMusicReq(BaseModel):
+    projectName: str
+    prompt: str
+    lengthMs: int = Field(default=30000, ge=3000, le=600000)
+    forceInstrumental: bool = False
+    modelId: str = "music_v1"
+
+
+class GenerateMusicPlanReq(BaseModel):
+    prompt: str
+    lengthMs: int | None = Field(default=None, ge=3000, le=600000)
+    sourceCompositionPlan: CompositionPlan | None = None
+
+
+class GenerateMusicFromPlanReq(BaseModel):
+    projectName: str
+    compositionPlan: CompositionPlan
+    modelId: str = "music_v1"
+
+
+class StemSeparationReq(BaseModel):
+    projectName: str
+    filename: str
 
 
 class ProjectInfo(BaseModel):

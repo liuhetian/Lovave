@@ -22,6 +22,38 @@ export interface AudioSource {
   finalParams: VoiceParams
 }
 
+export interface MusicSection {
+  sectionName: string
+  durationMs: number
+  lines: string[]
+  positiveLocalStyles: string[]
+  negativeLocalStyles: string[]
+}
+
+export interface CompositionPlan {
+  positiveGlobalStyles: string[]
+  negativeGlobalStyles: string[]
+  sections: MusicSection[]
+}
+
+export interface MusicSource {
+  prompt?: string | null
+  compositionPlan?: CompositionPlan | null
+  lengthMs?: number | null
+  forceInstrumental: boolean
+  modelId: string
+}
+
+export interface StemSource {
+  parentFilename: string
+  stem: string
+}
+
+export interface MusicParamOverrides {
+  lengthMs?: number
+  forceInstrumental?: boolean
+}
+
 export interface BaseNode {
   id: string
   x: number
@@ -34,7 +66,7 @@ export interface TextNode extends BaseNode {
   kind: 'text'
   subtype: TextSubtype
   text: string
-  paramOverrides?: Partial<VoiceParams> | null
+  paramOverrides?: (Partial<VoiceParams> & MusicParamOverrides) | null
   voiceLibraryId?: string | null
   status?: NodeStatus | null
   exportName?: string | null
@@ -51,6 +83,8 @@ export interface AudioNode extends BaseNode {
   subtype: AudioSubtype
   filename?: string | null
   source?: AudioSource | null
+  musicSource?: MusicSource | null
+  stemSource?: StemSource | null
   status?: NodeStatus | null
   exportName?: string | null
   collapsed?: boolean | null

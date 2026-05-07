@@ -6,6 +6,7 @@ import { Canvas } from './canvas/Canvas'
 import { ContextMenu } from './canvas/ContextMenu'
 import { GenerateDialog } from './canvas/nodes/GenerateDialog'
 import { BatchGenerateDialog } from './canvas/nodes/BatchGenerateDialog'
+import { CompositionPlanDialog } from './canvas/nodes/CompositionPlanDialog'
 import { LibraryPanel } from './library/LibraryPanel'
 import { useCanvasStore } from './store/canvasStore'
 import { useLibraryStore } from './store/libraryStore'
@@ -70,6 +71,7 @@ export default function App() {
       <LibraryPanel />
       <GenerateDialog />
       <BatchGenerateDialog />
+      <CompositionPlanDialog />
       <ContextMenu />
     </div>
   )

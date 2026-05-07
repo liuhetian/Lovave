@@ -67,7 +67,12 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   saveProject: async () => {
     const { projectName, viewport, nodes } = get()
     if (!projectName) return
-    const doc: CanvasDoc = { version: 1, viewport, nodes }
+    // pending audio nodes are transient placeholders for in-flight generations;
+    // exclude them from disk so a Ctrl+S during generation doesn't persist a stuck node.
+    const persistable = nodes.filter(
+      (n) => !(n.kind === 'audio' && n.status === 'pending'),
+    )
+    const doc: CanvasDoc = { version: 1, viewport, nodes: persistable }
     await putCanvas(projectName, doc)
     set({ dirty: false })
   },

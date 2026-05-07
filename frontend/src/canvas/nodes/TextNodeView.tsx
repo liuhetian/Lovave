@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Settings, ChevronUp, ChevronDown } from 'lucide-react'
+import {
+  Settings,
+  ChevronUp,
+  ChevronDown,
+  MessageSquare,
+  UserRound,
+  AudioLines,
+  Music,
+  Mic,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import type { TextNode, TextSubtype } from '../../types'
 import { useCanvasStore } from '../../store/canvasStore'
 import { useUIStore } from '../../store/uiStore'
@@ -21,8 +31,16 @@ const PLACEHOLDER: Record<TextSubtype, string> = {
   speech: '输入要合成的文字…',
   voice_desc: '描述一种音色（如：沉稳的中年男性）…',
   sfx_desc: '描述一个音效（v1 暂未支持生成）…',
-  music_desc: '描述一段音乐（v1 暂未支持生成）…',
-  music_lyrics: '输入歌词（v1 暂未支持生成）…',
+  music_desc: '描述一段音乐（如：lo-fi hip hop, rainy night）…',
+  music_lyrics: '输入歌词…（每行一句，将作为人声内容）',
+}
+
+const SUBTYPE_ICON: Record<TextSubtype, LucideIcon> = {
+  speech: MessageSquare,
+  voice_desc: UserRound,
+  sfx_desc: AudioLines,
+  music_desc: Music,
+  music_lyrics: Mic,
 }
 
 export function TextNodeView({ node, collapsed }: Props) {
@@ -50,51 +68,63 @@ export function TextNodeView({ node, collapsed }: Props) {
     return () => document.removeEventListener('mousedown', onMouseDown)
   }, [showTypeMenu])
 
+  const Icon = SUBTYPE_ICON[node.subtype]
+  const iconChip = (
+    <div className="w-7 h-7 rounded-full bg-gray-100 text-gray-500 inline-flex items-center justify-center shrink-0">
+      <Icon size={14} />
+    </div>
+  )
+
   if (collapsed) {
     return (
-      <div
-        className="text-sm text-gray-700 truncate min-h-[1.25rem]"
-        title={node.text}
-      >
-        {node.text || (
-          <span className="text-gray-300 italic">
-            {PLACEHOLDER[node.subtype]}
-          </span>
-        )}
-      </div>
-    )
-  }
-
-  return (
-    <div className="space-y-1">
-      {editing ? (
-        <textarea
-          ref={taRef}
-          data-no-drag
-          className="w-full text-sm bg-transparent outline-none resize-none"
-          rows={Math.min(8, Math.max(1, node.text.split('\n').length))}
-          placeholder={PLACEHOLDER[node.subtype]}
-          value={node.text}
-          onChange={(e) =>
-            patchNode<TextNode>(node.id, { text: e.target.value })
-          }
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.preventDefault()
-              setEditingNode(null)
-            }
-          }}
-          onBlur={() => setEditingNode(null)}
-        />
-      ) : (
-        <div className="text-sm text-gray-700 break-words min-h-[1.25rem] whitespace-pre-wrap">
+      <div className="flex items-center gap-2.5 w-full" title={node.text}>
+        {iconChip}
+        <div className="text-sm text-gray-700 truncate flex-1">
           {node.text || (
             <span className="text-gray-300 italic">
               {PLACEHOLDER[node.subtype]}
             </span>
           )}
         </div>
-      )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="space-y-1">
+      <div className="flex items-start gap-2.5">
+        {iconChip}
+        <div className="flex-1 min-w-0">
+          {editing ? (
+            <textarea
+              ref={taRef}
+              data-no-drag
+              className="w-full text-sm bg-transparent outline-none resize-none leading-7"
+              rows={Math.min(8, Math.max(1, node.text.split('\n').length))}
+              placeholder={PLACEHOLDER[node.subtype]}
+              value={node.text}
+              onChange={(e) =>
+                patchNode<TextNode>(node.id, { text: e.target.value })
+              }
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault()
+                  setEditingNode(null)
+                }
+              }}
+              onBlur={() => setEditingNode(null)}
+            />
+          ) : (
+            <div className="text-sm text-gray-700 break-words min-h-[1.75rem] whitespace-pre-wrap leading-7">
+              {node.text || (
+                <span className="text-gray-300 italic">
+                  {PLACEHOLDER[node.subtype]}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
 
       <div className="flex items-center justify-between gap-2">
         {node.status === 'pending' ? (

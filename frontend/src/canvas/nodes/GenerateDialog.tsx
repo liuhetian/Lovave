@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react'
-import { Sparkles, X, Loader2 } from 'lucide-react'
-import type { AudioNode, TextNode } from '../../types'
+import { Sparkles, X } from 'lucide-react'
+import type { TextNode } from '../../types'
 import { useCanvasStore } from '../../store/canvasStore'
 import { useUIStore } from '../../store/uiStore'
 import { useLibraryStore } from '../../store/libraryStore'
-import { generateSpeech, voiceDesign } from '../../api/generate'
-import { newId } from '../../utils/id'
-import { findFreeAudioSlot } from '../../utils/layout'
+import {
+  DEFAULT_MUSIC_LENGTH_MS,
+  MAX_MUSIC_LENGTH_MS,
+  MIN_MUSIC_LENGTH_MS,
+  runMusicGenerationFromText,
+  runSpeechGeneration,
+  runVoiceDesign,
+} from './musicActions'
 
 const SUBTYPE_LABEL: Record<string, string> = {
   speech: '语音',
@@ -27,9 +32,7 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
   const node = useCanvasStore((s) => s.nodes.find((n) => n.id === nodeId))
   const projectName = useCanvasStore((s) => s.projectName)
   const patchNode = useCanvasStore((s) => s.patchNode)
-  const upsertNode = useCanvasStore((s) => s.upsertNode)
   const voices = useLibraryStore((s) => s.voices)
-  const refreshLib = useLibraryStore((s) => s.refresh)
 
   const [voiceId, setVoiceId] = useState<string>(() => {
     const n = useCanvasStore.getState().nodes.find((x) => x.id === nodeId)
@@ -42,88 +45,86 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
     }
     return ''
   })
-  const [submitting, setSubmitting] = useState(false)
+  const [lengthMs, setLengthMs] = useState<number>(() => {
+    const n = useCanvasStore.getState().nodes.find((x) => x.id === nodeId)
+    if (n && n.kind === 'text') {
+      return n.paramOverrides?.lengthMs ?? DEFAULT_MUSIC_LENGTH_MS
+    }
+    return DEFAULT_MUSIC_LENGTH_MS
+  })
+  const [forceInstrumental, setForceInstrumental] = useState<boolean>(() => {
+    const n = useCanvasStore.getState().nodes.find((x) => x.id === nodeId)
+    if (n && n.kind === 'text') {
+      return (
+        n.paramOverrides?.forceInstrumental ?? n.subtype === 'music_desc'
+      )
+    }
+    return false
+  })
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !submitting) close()
+      if (e.key === 'Escape') close()
     }
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
-  }, [close, submitting])
+  }, [close])
 
   if (!node || node.kind !== 'text') return null
 
   const subtype = node.subtype
   const text = node.text.trim()
-  const generatable = subtype === 'speech' || subtype === 'voice_desc'
+  const isMusic = subtype === 'music_desc' || subtype === 'music_lyrics'
+  const generatable =
+    subtype === 'speech' || subtype === 'voice_desc' || isMusic
 
-  const handleSubmit = async () => {
+  const handleSubmit = () => {
     if (!projectName) return
     if (!text) {
       setError('文字内容为空')
       return
     }
-    setSubmitting(true)
     setError(null)
 
-    try {
-      if (subtype === 'speech') {
-        if (!voiceId) {
-          setError('请先选择音色')
-          setSubmitting(false)
-          return
-        }
-        patchNode<TextNode>(node.id, {
-          status: 'pending',
-          voiceLibraryId: voiceId,
-        })
-        const res = await generateSpeech({
-          projectName,
-          text,
-          voiceLibraryId: voiceId,
-          paramOverrides: node.paramOverrides ?? null,
-        })
-        patchNode<TextNode>(node.id, { status: 'ready' })
-        const slot = findFreeAudioSlot(
-          node,
-          useCanvasStore.getState().nodes,
-        )
-        const audio: AudioNode = {
-          id: newId('audio'),
-          kind: 'audio',
-          subtype: 'voice',
-          x: slot.x,
-          y: slot.y,
-          filename: res.filename,
-          source: res.source,
-          status: 'ready',
-          exportName: node.exportName ?? null,
-          collapsed: true,
-        }
-        upsertNode(audio)
-        close()
-      } else if (subtype === 'voice_desc') {
-        if (!voiceName.trim()) {
-          setError('请输入音色名称')
-          setSubmitting(false)
-          return
-        }
-        patchNode<TextNode>(node.id, { status: 'pending' })
-        const entry = await voiceDesign({
-          description: text,
-          name: voiceName.trim(),
-        })
-        patchNode<TextNode>(node.id, { status: 'ready' })
-        await refreshLib()
-        close()
-        alert(`已设计音色：${entry.name}`)
+    if (subtype === 'speech') {
+      if (!voiceId) {
+        setError('请先选择音色')
+        return
       }
-    } catch (e) {
-      patchNode<TextNode>(node.id, { status: 'failed' })
-      setError(`生成失败：${String(e)}`)
-      setSubmitting(false)
+      // persist voiceLibraryId so findRelated can match later
+      patchNode<TextNode>(node.id, { voiceLibraryId: voiceId })
+      runSpeechGeneration(node, voiceId, node.paramOverrides ?? null)
+      close()
+      return
+    }
+
+    if (subtype === 'voice_desc') {
+      const name = voiceName.trim()
+      if (!name) {
+        setError('请输入音色名称')
+        return
+      }
+      runVoiceDesign(node, name)
+      close()
+      return
+    }
+
+    if (isMusic) {
+      // persist chosen overrides so reopening the dialog keeps the user's choice
+      // and so findRelated can match the resulting audio node
+      patchNode<TextNode>(node.id, {
+        paramOverrides: {
+          ...(node.paramOverrides ?? {}),
+          lengthMs,
+          forceInstrumental,
+        },
+      })
+      const updated = useCanvasStore
+        .getState()
+        .nodes.find((x) => x.id === node.id) as TextNode
+      runMusicGenerationFromText(updated, { lengthMs, forceInstrumental })
+      close()
     }
   }
 
@@ -139,8 +140,7 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
           </h3>
           <button
             onClick={close}
-            disabled={submitting}
-            className="p-1 rounded hover:bg-gray-100 text-gray-500 disabled:opacity-30"
+            className="p-1 rounded hover:bg-gray-100 text-gray-500"
           >
             <X size={18} />
           </button>
@@ -152,15 +152,13 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
               文字内容
             </label>
             <div className="bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-700 max-h-32 overflow-y-auto whitespace-pre-wrap">
-              {text || (
-                <span className="text-gray-300 italic">（空）</span>
-              )}
+              {text || <span className="text-gray-300 italic">（空）</span>}
             </div>
           </div>
 
           {!generatable && (
             <div className="text-sm text-amber-600 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-              v1 仅支持「语音」和「音色描述」两种类型生成
+              该类型暂不支持生成
             </div>
           )}
 
@@ -202,6 +200,44 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
             </div>
           )}
 
+          {isMusic && (
+            <div className="space-y-3">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs text-gray-500">时长</label>
+                  <span className="text-xs text-gray-600 tabular-nums">
+                    {(lengthMs / 1000).toFixed(0)} 秒
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={MIN_MUSIC_LENGTH_MS}
+                  max={MAX_MUSIC_LENGTH_MS}
+                  step={1000}
+                  value={lengthMs}
+                  onChange={(e) => setLengthMs(Number(e.target.value))}
+                  className="w-full accent-blue-500"
+                />
+              </div>
+              {subtype === 'music_desc' && (
+                <label className="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={forceInstrumental}
+                    onChange={(e) => setForceInstrumental(e.target.checked)}
+                    className="accent-blue-500"
+                  />
+                  纯音乐（不生成人声）
+                </label>
+              )}
+              {subtype === 'music_lyrics' && (
+                <div className="text-xs text-gray-500">
+                  歌词将以单段 composition plan 注入
+                </div>
+              )}
+            </div>
+          )}
+
           {error && (
             <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
               {error}
@@ -212,22 +248,17 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
         <div className="px-5 py-3 border-t border-gray-100 flex justify-end gap-2">
           <button
             onClick={close}
-            disabled={submitting}
-            className="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100 disabled:opacity-30"
+            className="px-4 py-2 text-sm rounded-lg text-gray-600 hover:bg-gray-100"
           >
             取消
           </button>
           <button
             onClick={handleSubmit}
-            disabled={!generatable || submitting}
+            disabled={!generatable}
             className="px-4 py-2 text-sm rounded-lg bg-blue-500 text-white hover:bg-blue-600 disabled:bg-gray-200 disabled:text-gray-400 inline-flex items-center gap-1.5"
           >
-            {submitting ? (
-              <Loader2 size={14} className="animate-spin" />
-            ) : (
-              <Sparkles size={14} />
-            )}
-            {submitting ? '生成中…' : '生成'}
+            <Sparkles size={14} />
+            生成
           </button>
         </div>
       </div>
