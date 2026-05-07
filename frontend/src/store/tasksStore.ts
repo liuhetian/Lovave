@@ -1,6 +1,12 @@
 import { create } from 'zustand'
 
-export type TaskKind = 'speech' | 'music' | 'music_plan' | 'stems' | 'voice_design'
+export type TaskKind =
+  | 'speech'
+  | 'music'
+  | 'music_plan'
+  | 'sfx'
+  | 'stems'
+  | 'voice_design'
 export type TaskStatus = 'running' | 'done' | 'failed' | 'cancelled'
 
 export interface TaskItem {
@@ -23,6 +29,7 @@ const KIND_LABEL: Record<TaskKind, string> = {
   speech: '语音',
   music: '音乐',
   music_plan: '音乐(plan)',
+  sfx: '音效',
   stems: '分轨',
   voice_design: '音色设计',
 }

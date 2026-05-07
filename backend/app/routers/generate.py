@@ -5,6 +5,8 @@ import io
 import os
 import re
 import secrets
+import socket
+import time
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -21,9 +23,11 @@ from app.models import (
     GenerateMusicFromPlanReq,
     GenerateMusicPlanReq,
     GenerateMusicReq,
+    GenerateSfxReq,
     GenerateSpeechReq,
     MusicSection,
     MusicSource,
+    SfxSource,
     StemSeparationReq,
     StemSource,
     VoiceDesignReq,
@@ -101,22 +105,49 @@ def generate_speech(req: GenerateSpeechReq) -> dict:
     }
 
 
+def _is_transient_network_error(e: BaseException) -> bool:
+    # systemd-resolved EAI_AGAIN, ConnectionError, etc. — worth a quick retry.
+    msg = str(e).lower()
+    if "temporary failure in name resolution" in msg:
+        return True
+    if "[errno -3]" in msg or "[errno -2]" in msg:
+        return True
+    cur: BaseException | None = e
+    while cur is not None:
+        if isinstance(cur, (socket.gaierror, ConnectionError, TimeoutError)):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
+
+
 @router.post("/voice-design", response_model=VoiceLibraryEntry)
 def voice_design(req: VoiceDesignReq) -> VoiceLibraryEntry:
     client = get_eleven_client()
-    try:
+
+    def _design():
         if req.sampleText:
-            preview = client.text_to_voice.design(
+            return client.text_to_voice.design(
                 voice_description=req.description,
                 text=req.sampleText,
             )
-        else:
-            preview = client.text_to_voice.design(
-                voice_description=req.description,
-                auto_generate_text=True,
-            )
-    except Exception as e:  # noqa: BLE001
-        raise HTTPException(502, f"voice design failed: {e}")
+        return client.text_to_voice.design(
+            voice_description=req.description,
+            auto_generate_text=True,
+        )
+
+    last_err: Exception | None = None
+    for attempt in range(3):
+        try:
+            preview = _design()
+            break
+        except Exception as e:  # noqa: BLE001
+            last_err = e
+            if attempt < 2 and _is_transient_network_error(e):
+                time.sleep(0.5 * (attempt + 1))
+                continue
+            raise HTTPException(502, f"voice design failed: {e}")
+    else:
+        raise HTTPException(502, f"voice design failed: {last_err}")
 
     previews = getattr(preview, "previews", None) or []
     if not previews:
@@ -366,6 +397,56 @@ def generate_music_from_plan(req: GenerateMusicFromPlanReq) -> dict:
         "filename": filename,
         "url": f"/api/audio/{req.projectName}/{filename}",
         "musicSource": source.model_dump(),
+    }
+
+
+# ---------- sound effects ----------
+
+
+@router.post("/sfx")
+def generate_sfx(req: GenerateSfxReq) -> dict:
+    project_dir = resolve_project_dir(req.projectName)
+    if not req.prompt.strip():
+        raise HTTPException(400, "prompt is empty")
+
+    sha = _music_input_sha(
+        {
+            "kind": "sfx",
+            "prompt": req.prompt,
+            "duration_seconds": req.durationSeconds,
+            "prompt_influence": req.promptInfluence,
+            "loop": req.loop,
+            "model_id": req.modelId,
+        }
+    )
+
+    client = get_eleven_client()
+    kwargs: dict = {
+        "text": req.prompt,
+        "prompt_influence": req.promptInfluence,
+        "loop": req.loop,
+        "model_id": req.modelId,
+        "output_format": "mp3_44100_128",
+    }
+    if req.durationSeconds is not None:
+        kwargs["duration_seconds"] = req.durationSeconds
+    try:
+        stream = client.text_to_sound_effects.convert(**kwargs)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"sound effects convert failed: {e}")
+
+    filename = _save_music_stream(stream, project_dir, sha)
+    source = SfxSource(
+        prompt=req.prompt,
+        durationSeconds=req.durationSeconds,
+        promptInfluence=req.promptInfluence,
+        loop=req.loop,
+        modelId=req.modelId,
+    )
+    return {
+        "filename": filename,
+        "url": f"/api/audio/{req.projectName}/{filename}",
+        "sfxSource": source.model_dump(),
     }
 
 

@@ -52,6 +52,14 @@ class StemSource(BaseModel):
     stem: str  # e.g. vocals, drums, bass, other
 
 
+class SfxSource(BaseModel):
+    prompt: str
+    durationSeconds: float | None = None
+    promptInfluence: float = 0.3
+    loop: bool = False
+    modelId: str = "eleven_text_to_sound_v2"
+
+
 # ---------- canvas nodes ----------
 
 NodeStatus = Literal["idle", "pending", "ready", "failed"]
@@ -91,6 +99,7 @@ class AudioNode(_BaseNode):
     source: AudioSource | None = None
     musicSource: MusicSource | None = None
     stemSource: StemSource | None = None
+    sfxSource: SfxSource | None = None
     status: NodeStatus | None = None
     exportName: str | None = None
     collapsed: bool | None = None
@@ -177,6 +186,16 @@ class GenerateMusicFromPlanReq(BaseModel):
 class StemSeparationReq(BaseModel):
     projectName: str
     filename: str
+
+
+class GenerateSfxReq(BaseModel):
+    projectName: str
+    # ElevenLabs text-to-sound-effects hard-caps text at 450 chars.
+    prompt: str = Field(min_length=1, max_length=450)
+    durationSeconds: float | None = Field(default=None, ge=0.5, le=30.0)
+    promptInfluence: float = Field(default=0.3, ge=0.0, le=1.0)
+    loop: bool = False
+    modelId: str = "eleven_text_to_sound_v2"
 
 
 class ProjectInfo(BaseModel):

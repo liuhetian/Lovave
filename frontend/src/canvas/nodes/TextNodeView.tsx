@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Settings,
   ChevronUp,
@@ -30,7 +30,7 @@ const SUBTYPE_LABEL: Record<TextSubtype, string> = {
 const PLACEHOLDER: Record<TextSubtype, string> = {
   speech: '输入要合成的文字…',
   voice_desc: '描述一种音色（如：沉稳的中年男性）…',
-  sfx_desc: '描述一个音效（v1 暂未支持生成）…',
+  sfx_desc: '描述一个音效（如：远处一声闷雷，木门吱呀）…',
   music_desc: '描述一段音乐（如：lo-fi hip hop, rainy night）…',
   music_lyrics: '输入歌词…（每行一句，将作为人声内容）',
 }
@@ -58,6 +58,16 @@ export function TextNodeView({ node, collapsed }: Props) {
     }
   }, [editing])
 
+  // auto-grow textarea to fit content, capped by max-h via inline style.
+  useLayoutEffect(() => {
+    if (!editing) return
+    const ta = taRef.current
+    if (!ta) return
+    ta.style.height = 'auto'
+    const cap = 224 // matches max-h-56
+    ta.style.height = Math.min(ta.scrollHeight, cap) + 'px'
+  }, [editing, node.text])
+
   useEffect(() => {
     if (!showTypeMenu) return
     const onMouseDown = (e: MouseEvent) => {
@@ -76,11 +86,19 @@ export function TextNodeView({ node, collapsed }: Props) {
   )
 
   if (collapsed) {
+    const name = node.exportName?.trim()
     return (
-      <div className="flex items-center gap-2.5 w-full" title={node.text}>
+      <div
+        className="flex items-center gap-2.5 w-full"
+        title={name ? `${name}\n${node.text}` : node.text}
+      >
         {iconChip}
-        <div className="text-sm text-gray-700 truncate flex-1">
-          {node.text || (
+        <div className="text-sm truncate flex-1">
+          {name ? (
+            <span className="text-gray-700 font-medium">{name}</span>
+          ) : node.text ? (
+            <span className="text-gray-700">{node.text}</span>
+          ) : (
             <span className="text-gray-300 italic">
               {PLACEHOLDER[node.subtype]}
             </span>
@@ -99,8 +117,9 @@ export function TextNodeView({ node, collapsed }: Props) {
             <textarea
               ref={taRef}
               data-no-drag
-              className="w-full text-sm bg-transparent outline-none resize-none leading-7"
-              rows={Math.min(8, Math.max(1, node.text.split('\n').length))}
+              data-scrollable
+              className="w-full text-sm bg-transparent outline-none resize-none leading-7 max-h-56 overflow-y-auto"
+              rows={1}
               placeholder={PLACEHOLDER[node.subtype]}
               value={node.text}
               onChange={(e) =>
@@ -115,7 +134,10 @@ export function TextNodeView({ node, collapsed }: Props) {
               onBlur={() => setEditingNode(null)}
             />
           ) : (
-            <div className="text-sm text-gray-700 break-words min-h-[1.75rem] whitespace-pre-wrap leading-7">
+            <div
+              data-scrollable
+              className="text-sm text-gray-700 break-words min-h-[1.75rem] max-h-56 overflow-y-auto whitespace-pre-wrap leading-7"
+            >
               {node.text || (
                 <span className="text-gray-300 italic">
                   {PLACEHOLDER[node.subtype]}

@@ -49,9 +49,23 @@ export interface StemSource {
   stem: string
 }
 
+export interface SfxSource {
+  prompt: string
+  durationSeconds?: number | null
+  promptInfluence: number
+  loop: boolean
+  modelId: string
+}
+
 export interface MusicParamOverrides {
   lengthMs?: number
   forceInstrumental?: boolean
+}
+
+export interface SfxParamOverrides {
+  durationSeconds?: number | null
+  promptInfluence?: number
+  loop?: boolean
 }
 
 export interface BaseNode {
@@ -66,7 +80,9 @@ export interface TextNode extends BaseNode {
   kind: 'text'
   subtype: TextSubtype
   text: string
-  paramOverrides?: (Partial<VoiceParams> & MusicParamOverrides) | null
+  paramOverrides?:
+    | (Partial<VoiceParams> & MusicParamOverrides & SfxParamOverrides)
+    | null
   voiceLibraryId?: string | null
   status?: NodeStatus | null
   exportName?: string | null
@@ -85,6 +101,10 @@ export interface AudioNode extends BaseNode {
   source?: AudioSource | null
   musicSource?: MusicSource | null
   stemSource?: StemSource | null
+  sfxSource?: SfxSource | null
+  // id of the originating text node — used by music/sfx for parent-child linkage.
+  // speech still relies on content-based matching, so this is optional.
+  parentTextId?: string | null
   status?: NodeStatus | null
   exportName?: string | null
   collapsed?: boolean | null

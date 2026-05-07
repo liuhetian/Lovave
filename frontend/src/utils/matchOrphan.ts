@@ -25,29 +25,47 @@ const buildFinal = (
     : {}),
 })
 
-const DEFAULT_MUSIC_LENGTH_MS = 30000
-
-const musicTextMatchesAudio = (
-  text: CanvasNode & { kind: 'text' },
-  src: NonNullable<(CanvasNode & { kind: 'audio' })['musicSource']>,
-): boolean => {
-  if (text.subtype !== 'music_desc' && text.subtype !== 'music_lyrics') {
-    return false
+/**
+ * Find the source text node id for an audio node.
+ * - music/sfx: returns audio.parentTextId (id-based)
+ * - voice (speech): content-based match against any text node with same voice + text + final params
+ * - stem: returns null (stem's parent is another audio, not a text)
+ *
+ * Returns null if no matching text node exists in allNodes.
+ */
+export function findParentTextId(
+  audio: CanvasNode & { kind: 'audio' },
+  allNodes: CanvasNode[],
+  voicesById: Map<string, VoiceCardParams>,
+): string | null {
+  if (audio.stemSource) return null
+  if (audio.parentTextId) {
+    return allNodes.some((n) => n.id === audio.parentTextId && n.kind === 'text')
+      ? audio.parentTextId
+      : null
   }
-  const overrides = text.paramOverrides ?? {}
-  const lengthMs = overrides.lengthMs ?? DEFAULT_MUSIC_LENGTH_MS
-  const forceInstrumental =
-    overrides.forceInstrumental ?? text.subtype === 'music_desc'
-  return (
-    (src.prompt ?? '') === text.text &&
-    (src.lengthMs ?? 0) === lengthMs &&
-    src.forceInstrumental === forceInstrumental
-  )
+  if (audio.source) {
+    const src = audio.source
+    const card = voicesById.get(src.voiceLibraryId)
+    if (!card) return null
+    for (const n of allNodes) {
+      if (n.kind !== 'text' || n.subtype !== 'speech') continue
+      if (n.voiceLibraryId !== src.voiceLibraryId) continue
+      if (n.text !== src.textContent) continue
+      const expected = buildFinal(card.params, n.paramOverrides)
+      if (eqParams(expected, src.finalParams)) return n.id
+    }
+  }
+  return null
 }
 
 /**
  * Given a selected node, return the set of node ids that are matched as
- * its parent / children via content snapshot equivalence.
+ * its parent / children.
+ *
+ * - Speech (voice): content-based match — same voice + same text + same final params
+ * - Music / SFX: id-based match — audio.parentTextId points to the source text
+ * - Stems: id-like match via parentFilename
  */
 export function findRelated(
   selected: CanvasNode,
@@ -73,11 +91,13 @@ export function findRelated(
 
   if (
     selected.kind === 'text' &&
-    (selected.subtype === 'music_desc' || selected.subtype === 'music_lyrics')
+    (selected.subtype === 'music_desc' ||
+      selected.subtype === 'music_lyrics' ||
+      selected.subtype === 'sfx_desc')
   ) {
     for (const n of allNodes) {
-      if (n.kind !== 'audio' || !n.musicSource) continue
-      if (musicTextMatchesAudio(selected, n.musicSource)) out.add(n.id)
+      if (n.kind !== 'audio') continue
+      if (n.parentTextId === selected.id) out.add(n.id)
     }
     return out
   }
@@ -96,11 +116,12 @@ export function findRelated(
         }
       }
     }
-    if (selected.musicSource) {
-      const src = selected.musicSource
+    if (selected.parentTextId) {
       for (const n of allNodes) {
-        if (n.kind !== 'text') continue
-        if (musicTextMatchesAudio(n, src)) out.add(n.id)
+        if (n.kind === 'text' && n.id === selected.parentTextId) {
+          out.add(n.id)
+          break
+        }
       }
     }
     if (selected.stemSource) {

@@ -1,6 +1,7 @@
 import {
   generateMusic,
   generateMusicFromPlan,
+  generateSfx,
   generateSpeech,
   separateStems,
   voiceDesign,
@@ -9,6 +10,7 @@ import { isAbortError } from '../../api/client'
 import { useCanvasStore } from '../../store/canvasStore'
 import { useTasksStore } from '../../store/tasksStore'
 import { useLibraryStore } from '../../store/libraryStore'
+import { toast } from '../../store/toastStore'
 import type {
   AudioNode,
   AudioSubtype,
@@ -23,10 +25,17 @@ export const DEFAULT_MUSIC_LENGTH_MS = 30000
 export const MIN_MUSIC_LENGTH_MS = 10000
 export const MAX_MUSIC_LENGTH_MS = 300000
 
+// sound effects: 0 means "auto" (let the API decide), otherwise 0.5..30s.
+export const DEFAULT_SFX_DURATION_S: number | null = null
+export const MIN_SFX_DURATION_S = 0.5
+export const MAX_SFX_DURATION_S = 30
+export const DEFAULT_SFX_PROMPT_INFLUENCE = 0.3
+
 export interface PendingAudioExtras {
   exportName?: string | null
   yOffset?: number
   xOffset?: number
+  parentTextId?: string | null
 }
 
 export function createPendingAudio(
@@ -45,6 +54,7 @@ export function createPendingAudio(
     filename: null,
     status: 'pending',
     exportName: extras?.exportName ?? null,
+    parentTextId: extras?.parentTextId ?? null,
     collapsed: true,
   }
   upsertNode(node)
@@ -160,6 +170,7 @@ export function runMusicGenerationFromText(
 
   const placeholder = createPendingAudio(textNode, 'music', {
     exportName: textNode.exportName ?? null,
+    parentTextId: textNode.id,
   })
   const audioId = placeholder.id
   const controller = new AbortController()
@@ -213,6 +224,88 @@ export function runMusicGenerationFromText(
   })()
 }
 
+export function runSfxGeneration(
+  textNode: TextNode,
+  options?: {
+    durationSeconds?: number | null
+    promptInfluence?: number
+    loop?: boolean
+    quiet?: boolean
+  },
+): void {
+  const { projectName } = useCanvasStore.getState()
+  if (!projectName) return
+  const prompt = textNode.text.trim()
+  if (!prompt) {
+    if (!options?.quiet) alert('文本为空')
+    return
+  }
+  const overrides = textNode.paramOverrides ?? {}
+  const durationSeconds =
+    options?.durationSeconds ?? overrides.durationSeconds ?? null
+  const promptInfluence =
+    options?.promptInfluence ??
+    overrides.promptInfluence ??
+    DEFAULT_SFX_PROMPT_INFLUENCE
+  const loop = options?.loop ?? overrides.loop ?? false
+
+  const placeholder = createPendingAudio(textNode, 'sfx', {
+    exportName: textNode.exportName ?? null,
+    parentTextId: textNode.id,
+  })
+  const audioId = placeholder.id
+  const controller = new AbortController()
+  const taskId = useTasksStore.getState().addTask({
+    kind: 'sfx',
+    label: textNode.exportName?.trim() || truncate(prompt),
+    audioNodeId: audioId,
+    textNodeId: textNode.id,
+    controller,
+  })
+
+  void (async () => {
+    try {
+      const res = await generateSfx(
+        {
+          projectName,
+          prompt,
+          durationSeconds,
+          promptInfluence,
+          loop,
+        },
+        controller.signal,
+      )
+      if (taskStatus(taskId) === 'cancelled') {
+        useCanvasStore.getState().removeNodes([audioId])
+        return
+      }
+      useCanvasStore.getState().patchNode<AudioNode>(audioId, {
+        filename: res.filename,
+        sfxSource: res.sfxSource,
+        status: 'ready',
+      })
+      useTasksStore.getState().updateTask(taskId, {
+        status: 'done',
+        finishedAt: Date.now(),
+      })
+    } catch (e) {
+      if (isAbortError(e) || taskStatus(taskId) === 'cancelled') {
+        useCanvasStore.getState().removeNodes([audioId])
+        return
+      }
+      useCanvasStore.getState().patchNode<AudioNode>(audioId, {
+        status: 'failed',
+      })
+      useTasksStore.getState().updateTask(taskId, {
+        status: 'failed',
+        error: String(e),
+        finishedAt: Date.now(),
+      })
+      reportError('生成音效失败', e, options?.quiet)
+    }
+  })()
+}
+
 export function runMusicFromPlan(
   textNodeId: string,
   plan: CompositionPlan,
@@ -222,7 +315,9 @@ export function runMusicFromPlan(
   if (!projectName) return
   const anchor = nodes.find((n) => n.id === textNodeId) ?? { x: 0, y: 0 }
 
-  const placeholder = createPendingAudio(anchor, 'music')
+  const placeholder = createPendingAudio(anchor, 'music', {
+    parentTextId: textNodeId,
+  })
   const audioId = placeholder.id
   const controller = new AbortController()
   const firstSection = plan.sections[0]?.sectionName ?? 'plan'
@@ -398,7 +493,7 @@ export function runVoiceDesign(
         status: 'done',
         finishedAt: Date.now(),
       })
-      if (!options?.quiet) alert(`已设计音色：${entry.name}`)
+      if (!options?.quiet) toast.success(`已设计音色：${entry.name}`)
     } catch (e) {
       if (isAbortError(e) || taskStatus(taskId) === 'cancelled') {
         useCanvasStore

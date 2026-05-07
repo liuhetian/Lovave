@@ -21,6 +21,9 @@ interface CanvasState {
   upsertNode: (node: CanvasNode) => void
   removeNodes: (ids: string[]) => void
   patchNode: <T extends CanvasNode>(id: string, patch: Partial<T>) => void
+  patchNodes: (
+    updates: Array<{ id: string; x?: number; y?: number }>,
+  ) => void
   setSelection: (ids: string[]) => void
   toggleSelection: (id: string, additive: boolean) => void
 }
@@ -103,6 +106,23 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       ),
       dirty: true,
     })),
+  patchNodes: (updates) =>
+    set((s) => {
+      if (updates.length === 0) return {}
+      const map = new Map(updates.map((u) => [u.id, u]))
+      return {
+        nodes: s.nodes.map((n) => {
+          const u = map.get(n.id)
+          if (!u) return n
+          return {
+            ...n,
+            x: u.x ?? n.x,
+            y: u.y ?? n.y,
+          } as CanvasNode
+        }),
+        dirty: true,
+      }
+    }),
   setSelection: (ids) => set({ selection: new Set(ids) }),
   toggleSelection: (id, additive) =>
     set((s) => {

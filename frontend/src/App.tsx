@@ -8,6 +8,7 @@ import { GenerateDialog } from './canvas/nodes/GenerateDialog'
 import { BatchGenerateDialog } from './canvas/nodes/BatchGenerateDialog'
 import { CompositionPlanDialog } from './canvas/nodes/CompositionPlanDialog'
 import { LibraryPanel } from './library/LibraryPanel'
+import { ToastContainer } from './menu/ToastContainer'
 import { useCanvasStore } from './store/canvasStore'
 import { useLibraryStore } from './store/libraryStore'
 import { useGlobalHotkeys } from './hooks/useHotkeys'
@@ -73,6 +74,7 @@ export default function App() {
       <BatchGenerateDialog />
       <CompositionPlanDialog />
       <ContextMenu />
+      <ToastContainer />
     </div>
   )
 }

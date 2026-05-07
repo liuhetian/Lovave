@@ -3,6 +3,7 @@ import type {
   AudioSource,
   CompositionPlan,
   MusicSource,
+  SfxSource,
   StemSource,
   VoiceLibraryEntry,
   VoiceParams,
@@ -87,6 +88,30 @@ export const generateMusicFromPlan = (
   signal?: AbortSignal,
 ) =>
   api<MusicResult>('/api/generate/music-from-plan', {
+    method: 'POST',
+    body: JSON.stringify(req),
+    signal,
+  })
+
+// ---------- sfx ----------
+
+export interface GenerateSfxReq {
+  projectName: string
+  prompt: string
+  durationSeconds?: number | null
+  promptInfluence?: number
+  loop?: boolean
+  modelId?: string
+}
+
+export interface SfxResult {
+  filename: string
+  url: string
+  sfxSource: SfxSource
+}
+
+export const generateSfx = (req: GenerateSfxReq, signal?: AbortSignal) =>
+  api<SfxResult>('/api/generate/sfx', {
     method: 'POST',
     body: JSON.stringify(req),
     signal,

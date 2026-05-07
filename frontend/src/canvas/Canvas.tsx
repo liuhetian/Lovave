@@ -23,6 +23,8 @@ import { useFileDrop } from '../hooks/useFileDrop'
 import { uploadToProject } from '../api/projects'
 import { useLibraryStore } from '../store/libraryStore'
 import { findRelated } from '../utils/matchOrphan'
+import { arrangeAll, arrangeChildrenOf } from '../utils/layout'
+import { toast } from '../store/toastStore'
 import {
   Type,
   ZoomIn,
@@ -35,6 +37,8 @@ import {
   Music,
   Layers,
   ListTree,
+  LayoutGrid,
+  AudioLines,
 } from 'lucide-react'
 import { downloadZip } from '../api/audio'
 import { generateMusicPlan } from '../api/generate'
@@ -99,6 +103,7 @@ export function Canvas() {
   const toggleSelection = useCanvasStore((s) => s.toggleSelection)
   const upsertNode = useCanvasStore((s) => s.upsertNode)
   const patchNode = useCanvasStore((s) => s.patchNode)
+  const patchNodes = useCanvasStore((s) => s.patchNodes)
   const projectName = useCanvasStore((s) => s.projectName)
   const voices = useLibraryStore((s) => s.voices)
 
@@ -148,6 +153,15 @@ export function Canvas() {
     const c = containerRef.current
     if (!c) return
     const onWheel = (e: WheelEvent) => {
+      // let scrollable card content (long text, etc.) handle its own wheel
+      let el = e.target as HTMLElement | null
+      while (el && el !== c) {
+        if (el.dataset && el.dataset.scrollable !== undefined) {
+          const canScrollY = el.scrollHeight > el.clientHeight
+          if (canScrollY) return
+        }
+        el = el.parentElement
+      }
       e.preventDefault()
       const rect = c.getBoundingClientRect()
       const ax = e.clientX - rect.left
@@ -472,6 +486,7 @@ export function Canvas() {
         isText &&
         (target.subtype === 'music_desc' ||
           target.subtype === 'music_lyrics')
+      const isSfxText = isText && target.subtype === 'sfx_desc'
       const isDownloadable =
         target?.kind === 'audio' && !!target.filename && !!projectName
       const dlFilename =
@@ -487,6 +502,13 @@ export function Canvas() {
         items.push({
           label: '生成…',
           icon: <Sparkles size={14} />,
+          onClick: () => openGenerateDialog(id),
+        })
+      }
+      if (isSfxText) {
+        items.push({
+          label: '生成音效…',
+          icon: <AudioLines size={14} />,
           onClick: () => openGenerateDialog(id),
         })
       }
@@ -543,6 +565,23 @@ export function Canvas() {
           },
         })
       }
+      if (isText) {
+        items.push({
+          label: '整理子节点',
+          icon: <LayoutGrid size={14} />,
+          onClick: () => {
+            const allNodes = useCanvasStore.getState().nodes
+            const byId = new Map(voices.map((v) => [v.id, { params: v.params }]))
+            const patches = arrangeChildrenOf(target.id, allNodes, byId)
+            if (patches.length === 0) {
+              toast.info('该文本没有可整理的子节点')
+              return
+            }
+            patchNodes(patches)
+            toast.success(`已整理 ${patches.length} 个子节点`)
+          },
+        })
+      }
       items.push({
         label: '删除',
         icon: <Trash2 size={14} />,
@@ -560,6 +599,21 @@ export function Canvas() {
         label: '创建文字',
         icon: <Type size={14} />,
         onClick: () => createTextAt(world.x, world.y),
+      },
+      {
+        label: '整理全部',
+        icon: <LayoutGrid size={14} />,
+        onClick: () => {
+          const allNodes = useCanvasStore.getState().nodes
+          const byId = new Map(voices.map((v) => [v.id, { params: v.params }]))
+          const patches = arrangeAll(allNodes, byId)
+          if (patches.length === 0) {
+            toast.info('画布上没有需要整理的节点')
+            return
+          }
+          patchNodes(patches)
+          toast.success(`已整理 ${patches.length} 个节点`)
+        },
       },
       {
         label: '放大',
