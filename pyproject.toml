@@ -1,0 +1,17 @@
+[project]
+name = "26-11labs"
+version = "0.1.0"
+description = "Infinite canvas for 11labs voice generation"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "elevenlabs>=1.50",
+    "python-dotenv>=1.0",
+    "pydantic>=2.9",
+    "python-multipart>=0.0.20",
+]
+
+[tool.uv]
+package = false
