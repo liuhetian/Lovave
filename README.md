@@ -1,6 +1,10 @@
-# 11labs Canvas
+# Lovave
 
 基于 ElevenLabs API 的**无限画布式语音/音频生成工具**。在画布上创建文字对象和音频对象,通过右键菜单调用 ElevenLabs 完成语音合成、音色克隆、音色设计、音乐生成、音效生成与人声分轨,所有素材按项目落盘,可剪辑、拼接、打包导出。
+
+🌐 **在线体验**:<https://lovave.liuhetian.work>
+
+![Lovave 画布预览](./lovave.jpg)
 
 ## 主要功能
 
