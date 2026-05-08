@@ -7,7 +7,7 @@ export type TaskKind =
   | 'sfx'
   | 'stems'
   | 'voice_design'
-export type TaskStatus = 'running' | 'done' | 'failed' | 'cancelled'
+export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 
 export interface TaskItem {
   id: string
@@ -42,7 +42,9 @@ interface TasksState {
   tasks: TaskItem[]
   addTask: (
     init: Pick<TaskItem, 'kind' | 'label'> &
-      Partial<Pick<TaskItem, 'audioNodeId' | 'textNodeId' | 'controller'>>,
+      Partial<
+        Pick<TaskItem, 'audioNodeId' | 'textNodeId' | 'controller' | 'status'>
+      >,
   ) => string
   updateTask: (id: string, patch: Partial<TaskItem>) => void
   removeTask: (id: string) => void
@@ -61,7 +63,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
       id,
       kind: init.kind,
       label: init.label,
-      status: 'running',
+      status: init.status ?? 'running',
       audioNodeId: init.audioNodeId ?? null,
       textNodeId: init.textNodeId ?? null,
       controller: init.controller,
@@ -80,7 +82,7 @@ export const useTasksStore = create<TasksState>((set, get) => ({
     set((s) => ({ tasks: s.tasks.filter((t) => t.id !== id) })),
   cancelTask: (id) => {
     const task = get().tasks.find((t) => t.id === id)
-    if (!task || task.status !== 'running') return
+    if (!task || (task.status !== 'running' && task.status !== 'queued')) return
     task.controller?.abort()
     set((s) => ({
       tasks: s.tasks.map((t) =>
@@ -92,6 +94,8 @@ export const useTasksStore = create<TasksState>((set, get) => ({
   },
   clearFinished: () =>
     set((s) => ({
-      tasks: s.tasks.filter((t) => t.status === 'running'),
+      tasks: s.tasks.filter(
+        (t) => t.status === 'running' || t.status === 'queued',
+      ),
     })),
 }))

@@ -33,6 +33,7 @@ function BatchGenerateDialogInner({ ids }: { ids: string[] }) {
   const [voiceId, setVoiceId] = useState(
     () => targets[0]?.voiceLibraryId ?? '',
   )
+  const [count, setCount] = useState<number>(1)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -69,9 +70,11 @@ function BatchGenerateDialogInner({ ids }: { ids: string[] }) {
         targets.some((t) => t.id === n.id) && n.kind === 'text',
       )
     for (const t of fresh) {
-      runSpeechGeneration(t, voiceId, t.paramOverrides ?? null, {
-        quiet: true,
-      })
+      for (let i = 0; i < count; i++) {
+        runSpeechGeneration(t, voiceId, t.paramOverrides ?? null, {
+          quiet: true,
+        })
+      }
     }
     close()
   }
@@ -138,6 +141,33 @@ function BatchGenerateDialogInner({ ids }: { ids: string[] }) {
             )}
           </div>
 
+          <div>
+            <label className="text-xs text-gray-500 mb-1 block">
+              每条生成次数
+            </label>
+            <div className="flex gap-1">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setCount(n)}
+                  className={`flex-1 px-2 py-1.5 text-sm rounded-lg border transition-colors ${
+                    count === n
+                      ? 'bg-blue-500 text-white border-blue-500'
+                      : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+            {count > 1 && (
+              <div className="text-[10px] text-gray-400 mt-1">
+                共 {total} × {count} = {total * count} 次生成
+              </div>
+            )}
+          </div>
+
           <div className="text-xs text-gray-500">
             点「生成」会立即在画布各文字节点旁创建占位卡片，弹窗自动关闭，生成完成各自变成可播放音频。失败的占位会变红色，可在画布上直接看到。
           </div>
@@ -162,7 +192,7 @@ function BatchGenerateDialogInner({ ids }: { ids: string[] }) {
             className="px-4 py-2 text-sm rounded-lg bg-blue-500 text-white hover:bg-blue-600 disabled:bg-gray-200 disabled:text-gray-400 inline-flex items-center gap-1.5"
           >
             <Sparkles size={14} />
-            生成 {total} 条
+            生成 {total * count} 条
           </button>
         </div>
       </div>

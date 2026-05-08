@@ -127,6 +127,7 @@ export function Canvas() {
   const openBatchGenerateDialog = useUIStore((s) => s.openBatchGenerateDialog)
   const openCompositionPlanDialog = useUIStore((s) => s.openCompositionPlanDialog)
   const toolMode = useUIStore((s) => s.toolMode)
+  const setToolMode = useUIStore((s) => s.setToolMode)
   const removeNodes = useCanvasStore((s) => s.removeNodes)
   const wantsPan = spaceDown || toolMode === 'pan'
 
@@ -177,17 +178,22 @@ export function Canvas() {
   // Space tracking — must avoid scrolling page
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null
+      const inEditor =
+        !!t &&
+        (t.tagName === 'INPUT' ||
+          t.tagName === 'TEXTAREA' ||
+          t.isContentEditable)
       if (e.code === 'Space') {
-        const t = e.target as HTMLElement | null
-        const inEditor =
-          t &&
-          (t.tagName === 'INPUT' ||
-            t.tagName === 'TEXTAREA' ||
-            t.isContentEditable)
         if (!inEditor) {
           e.preventDefault()
           setSpaceDown(true)
         }
+      }
+      if (e.key === 'Tab' && !inEditor && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault()
+        const cur = useUIStore.getState().toolMode
+        setToolMode(cur === 'pan' ? 'select' : 'pan')
       }
       if (e.key === 'Escape') {
         setEditingNode(null)
@@ -202,7 +208,7 @@ export function Canvas() {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [setSpaceDown, setEditingNode])
+  }, [setSpaceDown, setEditingNode, setToolMode])
 
   const onMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return // only left button initiates drags

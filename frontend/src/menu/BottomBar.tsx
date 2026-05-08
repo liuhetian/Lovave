@@ -20,7 +20,7 @@ export function BottomBar() {
               ? 'bg-white text-gray-800 shadow-sm'
               : 'text-gray-400 hover:text-gray-600'
           }`}
-          title="选择模式：点击/拖动选中节点，空白拖动框选"
+          title="选择模式：点击/拖动选中节点，空白拖动框选 (Tab 切换)"
         >
           <MousePointer2 size={16} />
         </button>
@@ -31,7 +31,7 @@ export function BottomBar() {
               ? 'bg-white text-gray-800 shadow-sm'
               : 'text-gray-400 hover:text-gray-600'
           }`}
-          title="平移模式：拖动画布"
+          title="平移模式：拖动画布 (Tab 切换)"
         >
           <Hand size={16} />
         </button>

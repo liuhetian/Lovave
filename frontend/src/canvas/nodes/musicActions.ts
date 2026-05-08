@@ -80,6 +80,31 @@ const truncate = (s: string, n = 40) =>
 const taskStatus = (taskId: string) =>
   useTasksStore.getState().tasks.find((t) => t.id === taskId)?.status
 
+// Global FIFO queue: upstream QPS is strict, so generation API calls
+// run one at a time across the whole app.
+let _genQueue: Promise<void> = Promise.resolve()
+function enqueueGen(fn: () => Promise<void>): void {
+  const next = _genQueue.then(() => fn())
+  // swallow errors so a single failure doesn't break the chain
+  _genQueue = next.then(
+    () => undefined,
+    () => undefined,
+  )
+}
+
+// Called inside a queued worker right before kicking the actual API call.
+// Returns false if the task was cancelled while queued — caller should skip.
+function activateQueuedTask(taskId: string): boolean {
+  const status = taskStatus(taskId)
+  if (status === 'cancelled') return false
+  // reset startedAt so the elapsed timer reflects actual running time
+  useTasksStore.getState().updateTask(taskId, {
+    status: 'running',
+    startedAt: Date.now(),
+  })
+  return true
+}
+
 export function runSpeechGeneration(
   textNode: TextNode,
   voiceId: string,
@@ -105,9 +130,14 @@ export function runSpeechGeneration(
     audioNodeId: audioId,
     textNodeId: textNode.id,
     controller,
+    status: 'queued',
   })
 
-  void (async () => {
+  enqueueGen(async () => {
+    if (!activateQueuedTask(taskId)) {
+      useCanvasStore.getState().removeNodes([audioId])
+      return
+    }
     try {
       const res = await generateSpeech(
         {
@@ -146,7 +176,7 @@ export function runSpeechGeneration(
       })
       reportError('生成语音失败', e, options?.quiet)
     }
-  })()
+  })
 }
 
 export function runMusicGenerationFromText(
@@ -180,9 +210,14 @@ export function runMusicGenerationFromText(
     audioNodeId: audioId,
     textNodeId: textNode.id,
     controller,
+    status: 'queued',
   })
 
-  void (async () => {
+  enqueueGen(async () => {
+    if (!activateQueuedTask(taskId)) {
+      useCanvasStore.getState().removeNodes([audioId])
+      return
+    }
     try {
       const res = await generateMusic(
         {
@@ -221,7 +256,7 @@ export function runMusicGenerationFromText(
       })
       reportError('生成音乐失败', e, options?.quiet)
     }
-  })()
+  })
 }
 
 export function runSfxGeneration(
@@ -261,9 +296,14 @@ export function runSfxGeneration(
     audioNodeId: audioId,
     textNodeId: textNode.id,
     controller,
+    status: 'queued',
   })
 
-  void (async () => {
+  enqueueGen(async () => {
+    if (!activateQueuedTask(taskId)) {
+      useCanvasStore.getState().removeNodes([audioId])
+      return
+    }
     try {
       const res = await generateSfx(
         {
@@ -303,7 +343,7 @@ export function runSfxGeneration(
       })
       reportError('生成音效失败', e, options?.quiet)
     }
-  })()
+  })
 }
 
 export function runMusicFromPlan(
@@ -327,9 +367,14 @@ export function runMusicFromPlan(
     audioNodeId: audioId,
     textNodeId,
     controller,
+    status: 'queued',
   })
 
-  void (async () => {
+  enqueueGen(async () => {
+    if (!activateQueuedTask(taskId)) {
+      useCanvasStore.getState().removeNodes([audioId])
+      return
+    }
     try {
       const res = await generateMusicFromPlan(
         {
@@ -366,7 +411,7 @@ export function runMusicFromPlan(
       })
       reportError('基于 plan 合成失败', e, options?.quiet)
     }
-  })()
+  })
 }
 
 const STEM_X_STEP = 220
@@ -400,9 +445,14 @@ export function runStemSeparation(
     label: `分轨 · ${audioNode.exportName?.trim() || sourceFilename.slice(0, 12)}`,
     audioNodeId: placeholderId,
     controller,
+    status: 'queued',
   })
 
-  void (async () => {
+  enqueueGen(async () => {
+    if (!activateQueuedTask(taskId)) {
+      useCanvasStore.getState().removeNodes([placeholderId])
+      return
+    }
     try {
       const res = await separateStems(
         { projectName, filename: sourceFilename },
@@ -448,7 +498,7 @@ export function runStemSeparation(
       })
       reportError('分轨失败', e, options?.quiet)
     }
-  })()
+  })
 }
 
 export function runVoiceDesign(
@@ -471,9 +521,16 @@ export function runVoiceDesign(
     label: `音色: ${voiceName}`,
     textNodeId: textNode.id,
     controller,
+    status: 'queued',
   })
 
-  void (async () => {
+  enqueueGen(async () => {
+    if (!activateQueuedTask(taskId)) {
+      useCanvasStore
+        .getState()
+        .patchNode<TextNode>(textNode.id, { status: undefined })
+      return
+    }
     try {
       const entry = await voiceDesign(
         { description, name: voiceName },
@@ -511,5 +568,5 @@ export function runVoiceDesign(
       })
       reportError('音色设计失败', e, options?.quiet)
     }
-  })()
+  })
 }

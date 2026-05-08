@@ -97,6 +97,7 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
     }
     return false
   })
+  const [count, setCount] = useState<number>(1)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -135,7 +136,9 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
       }
       // persist voiceLibraryId so findRelated can match later
       patchNode<TextNode>(node.id, { voiceLibraryId: voiceId })
-      runSpeechGeneration(node, voiceId, node.paramOverrides ?? null)
+      for (let i = 0; i < count; i++) {
+        runSpeechGeneration(node, voiceId, node.paramOverrides ?? null)
+      }
       close()
       return
     }
@@ -191,11 +194,13 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
       const updated = useCanvasStore
         .getState()
         .nodes.find((x) => x.id === node.id) as TextNode
-      runSfxGeneration(updated, {
-        durationSeconds,
-        promptInfluence: sfxPromptInfluence,
-        loop: sfxLoop,
-      })
+      for (let i = 0; i < count; i++) {
+        runSfxGeneration(updated, {
+          durationSeconds,
+          promptInfluence: sfxPromptInfluence,
+          loop: sfxLoop,
+        })
+      }
       close()
     }
   }
@@ -395,6 +400,35 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
             </div>
           )}
 
+          {(subtype === 'speech' || isSfx) && (
+            <div>
+              <label className="text-xs text-gray-500 mb-1 block">
+                生成次数
+              </label>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setCount(n)}
+                    className={`flex-1 px-2 py-1.5 text-sm rounded-lg border transition-colors ${
+                      count === n
+                        ? 'bg-blue-500 text-white border-blue-500'
+                        : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              {count > 1 && (
+                <div className="text-[10px] text-gray-400 mt-1">
+                  每次生成都会新建一个占位卡片，参数相同但结果略有差异
+                </div>
+              )}
+            </div>
+          )}
+
           {error && (
             <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
               {error}
@@ -415,7 +449,9 @@ function GenerateDialogInner({ nodeId }: { nodeId: string }) {
             className="px-4 py-2 text-sm rounded-lg bg-blue-500 text-white hover:bg-blue-600 disabled:bg-gray-200 disabled:text-gray-400 inline-flex items-center gap-1.5"
           >
             <Sparkles size={14} />
-            生成
+            {(subtype === 'speech' || isSfx) && count > 1
+              ? `生成 ${count} 条`
+              : '生成'}
           </button>
         </div>
       </div>

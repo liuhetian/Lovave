@@ -5,6 +5,7 @@ import {
   CheckCircle2,
   XCircle,
   Ban,
+  Clock,
   X,
   ChevronDown,
 } from 'lucide-react'
@@ -41,16 +42,16 @@ export function TaskQueueBar() {
   if (tasks.length === 0) return null
 
   const running = tasks.filter((t) => t.status === 'running')
+  const queued = tasks.filter((t) => t.status === 'queued')
+  const active = running.length + queued.length
   const finished = tasks.filter((t) => FINISHED_STATUSES.includes(t.status))
   const failedCount = finished.filter((t) => t.status === 'failed').length
   const progressPct =
-    tasks.length === 0
-      ? 0
-      : ((tasks.length - running.length) / tasks.length) * 100
+    tasks.length === 0 ? 0 : ((tasks.length - active) / tasks.length) * 100
 
   const summary =
-    running.length > 0
-      ? `${running.length}${tasks.length > running.length ? `/${tasks.length}` : ''}`
+    active > 0
+      ? `${running.length}${queued.length > 0 ? `+${queued.length}` : ''}${tasks.length > active ? `/${tasks.length}` : ''}`
       : `${finished.length} 完成${failedCount > 0 ? ` · ${failedCount} 失败` : ''}`
 
   return (
@@ -62,13 +63,13 @@ export function TaskQueueBar() {
         }`}
         title={running.length > 0 ? '点击查看任务队列' : '查看最近任务'}
       >
-        {running.length > 0 ? (
+        {active > 0 ? (
           <Loader2 size={16} className="animate-spin text-blue-500" />
         ) : (
           <ListTodo size={16} className="text-gray-500" />
         )}
         <span>{summary}</span>
-        {running.length > 0 && (
+        {active > 0 && (
           <div className="w-12 h-1 rounded-full bg-gray-200 overflow-hidden">
             <div
               className="h-full bg-blue-500 transition-all"
@@ -130,19 +131,23 @@ function TaskRow({
   const StatusIcon =
     task.status === 'running'
       ? Loader2
-      : task.status === 'done'
-        ? CheckCircle2
-        : task.status === 'cancelled'
-          ? Ban
-          : XCircle
+      : task.status === 'queued'
+        ? Clock
+        : task.status === 'done'
+          ? CheckCircle2
+          : task.status === 'cancelled'
+            ? Ban
+            : XCircle
   const iconColor =
     task.status === 'running'
       ? 'text-blue-500'
-      : task.status === 'done'
-        ? 'text-emerald-500'
-        : task.status === 'cancelled'
-          ? 'text-gray-400'
-          : 'text-red-500'
+      : task.status === 'queued'
+        ? 'text-gray-400'
+        : task.status === 'done'
+          ? 'text-emerald-500'
+          : task.status === 'cancelled'
+            ? 'text-gray-400'
+            : 'text-red-500'
 
   return (
     <div className="px-4 py-2.5 flex items-start gap-2.5">
@@ -165,14 +170,14 @@ function TaskRow({
         </div>
         {task.status === 'failed' && task.error && (
           <div
-            className="text-[11px] text-red-500 truncate"
+            className="text-[11px] text-red-500 mt-0.5 max-h-32 overflow-y-auto whitespace-pre-wrap break-all bg-red-50 border border-red-100 rounded px-2 py-1"
             title={task.error}
           >
             {task.error}
           </div>
         )}
       </div>
-      {task.status === 'running' ? (
+      {(task.status === 'running' || task.status === 'queued') ? (
         <button
           onClick={onCancel}
           className="text-[11px] text-gray-500 hover:text-red-500 px-2 py-0.5 rounded hover:bg-red-50 shrink-0"
@@ -194,6 +199,7 @@ function TaskRow({
 }
 
 function fmtElapsed(t: TaskItem): string {
+  if (t.status === 'queued') return '等待中'
   const end = t.finishedAt ?? Date.now()
   const sec = Math.max(0, (end - t.startedAt) / 1000)
   if (sec < 60) return `${sec.toFixed(0)}s`
