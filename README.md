@@ -1,413 +1,138 @@
-我想做一个无限画布，用来生成语音
+# 11labs Canvas
 
+基于 ElevenLabs API 的**无限画布式语音/音频生成工具**。在画布上创建文字对象和音频对象,通过右键菜单调用 ElevenLabs 完成语音合成、音色克隆、音色设计、音乐生成、音效生成与人声分轨,所有素材按项目落盘,可剪辑、拼接、打包导出。
 
-无限画布上可以创建文字对象和上传音频对象,
-文字对象分为: 
-    speech(默认) 右键可以选择音色,然后生成语音
-    音效的描述(雷声) 右键可以生成音效
-    音色的描述(一个沉稳的中年男性) 右键可以生成音色
-    音乐描述 右键可以生成音乐/纯音乐
-    音乐歌词 右键可以生成音乐(不需要纯音乐)
-可以通过下拉框修改文字的类型
+## 主要功能
 
-音频对象分为:
-    音色(默认) 右键可以生成语音/音乐
-    音乐 一般是生成结果
-    音效 一般是生成结果
+- **无限画布**:自由拖拽、框选、缩放;`#proj=<name>` URL 哈希直达项目。
+- **文字对象**(右键生成对应类型):
+  - `speech`(默认) — 选择音色后生成语音
+  - `sfx_desc` — 音效描述,生成音效
+  - `voice_desc` — 音色描述,生成新音色
+  - `music_desc` — 音乐描述,生成音乐/纯音乐
+  - `music_lyrics` — 歌词,生成带人声音乐
+  - 通过下拉框可随时切换文字类型
+- **音频对象**:
+  - `voice` — 上传或克隆得到的音色,右键可生成语音/音乐
+  - `music`、`sfx` — 一般作为生成结果落点,支持人声分轨(stems)
+- **空白处右键** 直接创建任意类型节点。
+- **底栏控制**:手指图标(拖动平移)/ 鼠标图标(框选);任务队列、Toast 提示。
+- **音色库**(`Library Panel`):同步 ElevenLabs 预设、IVC 克隆上传、Voice Design 文本生音、参数微调(stability / similarity / style / speaker boost)。
+- **音频编辑**:音量调整、裁剪、片段、拼接(`pydub`)。
+- **批量生成 / Composition Plan** 对话框,支持多段配方式生成音乐。
+- **打包下载**:多选音频导出为 zip,可自定义导出文件名。
 
+## 技术栈
 
-右键空白就可以生成
+| 层 | 选型 |
+| --- | --- |
+| 前端 | React 19 + TypeScript + Vite + Tailwind CSS v4 + Zustand + lucide-react |
+| 后端 | FastAPI + Pydantic v2 + Uvicorn,Python ≥ 3.13 |
+| 音频 | `elevenlabs` SDK、`pydub`(依赖 ffmpeg) |
+| 包管理 | 后端 `uv`,前端 `npm` |
 
-
-下方有一个控制栏, 手指代表拖动鼠标代表框选
-
+## 目录结构
 
 ```
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { 
-  Play, Square, Hand, MousePointer2, Sparkles, 
-  UploadCloud, CheckCircle2, Loader2, Inbox, X, ListTodo
-} from 'lucide-react';
-
-export default function App() {
-  // --- 画布与节点状态 ---
-  const [nodes, setNodes] = useState([]);
-  const [playingId, setPlayingId] = useState(null);
-
-  // --- 交互与视图引擎状态 ---
-  const [interactionMode, setInteractionMode] = useState('pan'); 
-  const containerRef = useRef(null);
-  const contentRef = useRef(null);
-  const bgRef = useRef(null);
-  const transform = useRef({ x: 0, y: 0, scale: 1 });
-  const isDraggingCanvas = useRef(false);
-  const lastMousePos = useRef({ x: 0, y: 0 });
-
-  // --- 挂机任务系统状态 ---
-  const [isTaskPanelOpen, setIsTaskPanelOpen] = useState(false);
-  // 默认给一个测试剧本，模拟用户下班前粘贴的内容
-  const [scriptInput, setScriptInput] = useState(
-    "[萝莉音]: 哇，这也太酷了吧！\n[萝莉音]: 我们接下来去哪里玩？\n[萝莉音]: 肚子好饿，想吃草莓蛋糕。\n[御姐音]: 呵呵，不过是些小把戏罢了。\n[御姐音]: 计划已经开始，随时待命。\n[大叔音]: 现在的年轻人啊，真有活力。\n[大叔音]: 喝杯茶休息一下吧。"
-  );
-  
-  const [tasks, setTasks] = useState([]);
-  const [inboxCount, setInboxCount] = useState(0);
-
-  // --- 画布基础逻辑 ---
-  const updateTransform = useCallback(() => {
-    if (contentRef.current) {
-      contentRef.current.style.transform = `translate(${transform.current.x}px, ${transform.current.y}px) scale(${transform.current.scale})`;
-    }
-    if (bgRef.current) {
-      bgRef.current.style.backgroundSize = `${32 * transform.current.scale}px ${32 * transform.current.scale}px`;
-      bgRef.current.style.backgroundPosition = `${transform.current.x}px ${transform.current.y}px`;
-    }
-  }, []);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-
-    const handleWheel = (e) => {
-      e.preventDefault();
-      const scaleAdjust = e.deltaY * -0.002;
-      const newScale = Math.min(Math.max(0.2, transform.current.scale * Math.exp(scaleAdjust)), 3);
-      const rect = container.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      const mouseY = e.clientY - rect.top;
-      const ratio = 1 - newScale / transform.current.scale;
-      transform.current.x += (mouseX - transform.current.x) * ratio;
-      transform.current.y += (mouseY - transform.current.y) * ratio;
-      transform.current.scale = newScale;
-      updateTransform();
-    };
-
-    container.addEventListener('wheel', handleWheel, { passive: false });
-    updateTransform();
-    return () => container.removeEventListener('wheel', handleWheel);
-  }, [updateTransform]);
-
-  const handleMouseDown = (e) => {
-    if (e.target.closest('.no-drag')) return; 
-    if (interactionMode === 'pan') {
-      isDraggingCanvas.current = true;
-      lastMousePos.current = { x: e.clientX, y: e.clientY };
-    }
-  };
-
-  const handleMouseMove = (e) => {
-    if (isDraggingCanvas.current) {
-      transform.current.x += e.clientX - lastMousePos.current.x;
-      transform.current.y += e.clientY - lastMousePos.current.y;
-      lastMousePos.current = { x: e.clientX, y: e.clientY };
-      updateTransform();
-    }
-  };
-
-  const handleMouseUp = () => {
-    isDraggingCanvas.current = false;
-  };
-
-  // --- 挂机任务业务逻辑 ---
-
-  // 1. 解析剧本
-  const parseScript = (text) => {
-    const lines = text.split('\n');
-    const parsedLines = [];
-    const regex = /\[(.*?)\]:\s*(.*)/;
-
-    lines.forEach(line => {
-      const match = line.match(regex);
-      if (match && match[2].trim()) {
-        parsedLines.push({
-          voice: match[1].trim(),
-          text: match[2].trim()
-        });
-      }
-    });
-    return parsedLines;
-  };
-
-  // 2. 提交批处理任务
-  const handleSubmitBatchTask = () => {
-    const parsedData = parseScript(scriptInput);
-    if (parsedData.length === 0) {
-      alert("未解析到有效台词，请按照 [音色名]: 台词 格式输入");
-      return;
-    }
-
-    const taskId = `task-${Date.now()}`;
-    const newTask = {
-      id: taskId,
-      name: `批量剧本生成 (${parsedData.length}条)`,
-      status: 'processing', 
-      progress: 0,
-      total: parsedData.length,
-      data: parsedData,
-      harvested: false,
-      createdAt: new Date().toLocaleTimeString()
-    };
-
-    setTasks(prev => [newTask, ...prev]);
-    simulateBackendProcessing(taskId, parsedData);
-  };
-
-  // 3. 模拟后端异步处理 (假设下班后电脑慢慢跑)
-  const simulateBackendProcessing = (taskId, data) => {
-    let current = 0;
-    // 加快一点模拟速度，实际可能每个音频要几秒
-    const interval = setInterval(() => {
-      current += 1;
-      
-      setTasks(prevTasks => prevTasks.map(t => {
-        if (t.id === taskId) {
-          const progress = Math.floor((current / data.length) * 100);
-          return { ...t, progress, status: current >= data.length ? 'completed' : 'processing' };
-        }
-        return t;
-      }));
-
-      if (current >= data.length) {
-        clearInterval(interval);
-        // 生成完成不直接上屏，放入收件箱
-        setInboxCount(prev => prev + data.length);
-      }
-    }, 400); 
-  };
-
-  // 4. 收割结果 (智能网格排版核心逻辑)
-  const harvestInbox = () => {
-    if (inboxCount === 0) return;
-    
-    setTasks(prevTasks => {
-      const updatedTasks = [...prevTasks];
-      const completedUnharvested = updatedTasks.filter(t => t.status === 'completed' && !t.harvested);
-      
-      if (completedUnharvested.length === 0) return updatedTasks;
-
-      let newNodes = [];
-      const groupedByVoice = {};
-
-      // 按音色对所有新任务的数据进行分组归类
-      completedUnharvested.forEach(task => {
-        task.data.forEach(item => {
-          if (!groupedByVoice[item.voice]) groupedByVoice[item.voice] = [];
-          groupedByVoice[item.voice].push(item);
-        });
-        task.harvested = true; // 标记为已提取
-      });
-
-      // 计算起始位置（在当前屏幕中心稍微偏移的地方展开）
-      const startX = (window.innerWidth / 2 - transform.current.x) / transform.current.scale;
-      const startY = (window.innerHeight / 2 - transform.current.y) / transform.current.scale;
-
-      const COL_WIDTH = 280; // 每列（每个音色）的间距
-      const ROW_HEIGHT = 80; // 每行（每句台词）的间距
-
-      let colIndex = 0;
-      Object.keys(groupedByVoice).forEach(voiceName => {
-        const lines = groupedByVoice[voiceName];
-        
-        // 为该音色生成一个列头节点 (可选的视觉优化)
-        newNodes.push({
-          id: `header-${Date.now()}-${colIndex}`,
-          type: 'header',
-          text: `🎙️ ${voiceName} (${lines.length}条)`,
-          x: startX + colIndex * COL_WIDTH,
-          y: startY - 60,
-        });
-
-        // 垂直排列该音色的所有节点
-        lines.forEach((item, rowIndex) => {
-          newNodes.push({
-            id: `node-${Date.now()}-${Math.random()}`,
-            type: 'tts',
-            voice: item.voice,
-            text: item.text,
-            x: startX + colIndex * COL_WIDTH,
-            y: startY + rowIndex * ROW_HEIGHT,
-          });
-        });
-        colIndex++;
-      });
-
-      setNodes(prev => [...prev, ...newNodes]);
-      setInboxCount(0); // 清空收件箱角标
-      return updatedTasks;
-    });
-  };
-
-  return (
-    <div
-      ref={containerRef}
-      className="relative w-screen h-screen overflow-hidden bg-gray-50 font-sans select-none"
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
-      style={{ cursor: interactionMode === 'pan' ? (isDraggingCanvas.current ? 'grabbing' : 'grab') : 'default' }}
-    >
-      {/* 动态网格背景层 */}
-      <div
-        ref={bgRef}
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          backgroundImage: `radial-gradient(circle, #cbd5e1 1.5px, transparent 1.5px)`,
-          backgroundSize: '32px 32px',
-          backgroundPosition: '0px 0px'
-        }}
-      />
-
-      {/* 无限画布内容层 */}
-      <div ref={contentRef} className="absolute top-0 left-0 w-full h-full pointer-events-none" style={{ transformOrigin: '0 0' }}>
-        {nodes.map((node) => (
-          <div
-            key={node.id}
-            className={`absolute pointer-events-auto flex items-center rounded-xl shadow-md border px-3 py-2 transition-all 
-              ${node.type === 'header' 
-                ? 'bg-blue-600 text-white border-blue-700 font-bold shadow-blue-200/50 scale-105' 
-                : 'bg-white border-gray-200 hover:border-blue-300 hover:shadow-lg'}`}
-            style={{ left: node.x, top: node.y, transform: 'translate(-50%, -50%)', minWidth: node.type === 'header' ? '200px' : '220px' }}
-          >
-            {node.type !== 'header' && (
-              <div 
-                className="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mr-3 cursor-pointer hover:bg-blue-200 transition-colors shrink-0"
-                onClick={() => setPlayingId(node.id)}
-              >
-                {playingId === node.id ? <Square size={14} className="fill-current" /> : <Play size={14} className="ml-1 fill-current" />}
-              </div>
-            )}
-            <div className="flex flex-col flex-1 min-w-0">
-              {node.type !== 'header' && (
-                <span className="text-[10px] text-gray-400 font-medium mb-0.5 uppercase">{node.voice}</span>
-              )}
-              <div className={`text-sm truncate w-full ${node.type === 'header' ? 'text-center' : 'text-gray-700'}`}>
-                {node.text}
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* 顶部中央：主工具栏 */}
-      <div className="absolute top-6 left-1/2 -translate-x-1/2 bg-white/90 backdrop-blur-md p-1.5 rounded-2xl shadow-lg border border-gray-200 flex space-x-1 z-40 no-drag">
-        <button
-          onClick={() => setInteractionMode('pan')}
-          className={`p-2.5 rounded-xl flex items-center transition-colors ${interactionMode === 'pan' ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-50'}`}
-        >
-          <Hand size={20} />
-        </button>
-        <div className="w-px h-6 bg-gray-200 self-center mx-2" />
-        <button
-          onClick={() => setIsTaskPanelOpen(true)}
-          className="px-4 py-2.5 rounded-xl flex items-center text-sm font-medium bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors"
-        >
-          <ListTodo size={18} className="mr-2" />
-          后台挂机任务
-        </button>
-      </div>
-
-      {/* 顶部偏右：收件箱 (仅在有内容时显眼) */}
-      <div className="absolute top-6 right-8 z-40 no-drag">
-        <button
-          onClick={harvestInbox}
-          disabled={inboxCount === 0}
-          className={`group flex items-center px-5 py-3 rounded-2xl shadow-lg border transition-all duration-300
-            ${inboxCount > 0 
-              ? 'bg-green-500 border-green-600 text-white hover:bg-green-600 hover:shadow-green-500/30 hover:scale-105' 
-              : 'bg-white border-gray-200 text-gray-400 opacity-80'}`}
-        >
-          <Inbox size={20} className={inboxCount > 0 ? 'animate-bounce' : ''} />
-          <span className="ml-2 font-medium">
-            提取音频 ({inboxCount})
-          </span>
-          {inboxCount > 0 && (
-            <span className="absolute -top-2 -right-2 bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-full border-2 border-white shadow-sm">
-              New
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* 下班挂机剧本中心 Modal */}
-      {isTaskPanelOpen && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-sm flex items-center justify-center z-50 no-drag">
-          <div className="bg-white rounded-3xl shadow-2xl w-[800px] h-[600px] flex overflow-hidden border border-gray-200 animate-in fade-in zoom-in-95 duration-200">
-            
-            {/* 左侧：剧本输入区 */}
-            <div className="flex-1 flex flex-col p-6 bg-gray-50 border-r border-gray-200">
-              <h2 className="text-lg font-bold text-gray-800 flex items-center mb-4">
-                <UploadCloud size={20} className="mr-2 text-blue-500" />
-                剧本导入 (支持多音色)
-              </h2>
-              <p className="text-xs text-gray-500 mb-3">格式要求：[音色名称]: 台词。下班前贴入，点击生成即可走人。</p>
-              <textarea
-                className="flex-1 w-full bg-white border border-gray-300 rounded-xl p-4 text-sm resize-none focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all font-mono leading-relaxed"
-                value={scriptInput}
-                onChange={(e) => setScriptInput(e.target.value)}
-                placeholder="[萝莉音]: 哇！&#10;[大叔音]: 哈哈。"
-              />
-              <button
-                onClick={handleSubmitBatchTask}
-                className="mt-4 w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-medium shadow-md transition-all flex items-center justify-center active:scale-95"
-              >
-                <Sparkles size={18} className="mr-2" />
-                提交批量生成任务
-              </button>
-            </div>
-
-            {/* 右侧：任务队列区 */}
-            <div className="w-[320px] flex flex-col bg-white">
-              <div className="p-4 border-b border-gray-100 flex justify-between items-center bg-white sticky top-0">
-                <h3 className="font-bold text-gray-700">任务队列</h3>
-                <button onClick={() => setIsTaskPanelOpen(false)} className="p-1 hover:bg-gray-100 rounded-full text-gray-500">
-                  <X size={20} />
-                </button>
-              </div>
-              <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50/50">
-                {tasks.length === 0 ? (
-                  <div className="h-full flex flex-col items-center justify-center text-gray-400 space-y-2">
-                    <Inbox size={32} className="opacity-50" />
-                    <span className="text-sm">暂无任务</span>
-                  </div>
-                ) : (
-                  tasks.map(task => (
-                    <div key={task.id} className="bg-white border border-gray-100 rounded-xl p-3 shadow-sm">
-                      <div className="flex justify-between items-start mb-2">
-                        <span className="text-sm font-medium text-gray-700 truncate max-w-[180px]">{task.name}</span>
-                        <span className="text-xs text-gray-400">{task.createdAt}</span>
-                      </div>
-                      
-                      {task.status === 'processing' ? (
-                        <div className="space-y-1.5">
-                          <div className="flex justify-between text-xs text-gray-500">
-                            <span className="flex items-center"><Loader2 size={12} className="mr-1 animate-spin text-blue-500"/> 生成中...</span>
-                            <span>{task.progress}%</span>
-                          </div>
-                          <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                            <div className="bg-blue-500 h-1.5 rounded-full transition-all duration-300" style={{ width: `${task.progress}%` }} />
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="flex justify-between items-center text-xs">
-                          <span className="flex items-center text-green-600 font-medium">
-                            <CheckCircle2 size={14} className="mr-1"/> 生成完成
-                          </span>
-                          <span className={task.harvested ? 'text-gray-400' : 'text-orange-500 font-medium'}>
-                            {task.harvested ? '已提取' : '等待提取中'}
-                          </span>
-                        </div>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-            
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
+.
+├── backend/
+│   ├── app/
+│   │   ├── main.py              # FastAPI app + 静态托管 frontend/dist
+│   │   ├── config.py            # .env 加载、PROJECTS_DIR、LIBRARY_DIR
+│   │   ├── deps.py              # 项目路径校验 + ElevenLabs 客户端
+│   │   ├── hashing.py           # 内容哈希(去重 / 缓存命名)
+│   │   ├── storage.py           # 原子写 JSON
+│   │   ├── models.py            # CanvasDoc / Node / Library / Request 模型
+│   │   └── routers/
+│   │       ├── projects.py      # 项目 CRUD + canvas.json 读写 + 文件上传
+│   │       ├── library.py       # 音色库:同步预设、克隆、参数、删除
+│   │       ├── generate.py      # speech / music / sfx / voice-design / stems
+│   │       ├── audio.py         # 音频文件下发、批量 zip 导出
+│   │       └── edit.py          # volume / trim / clip / concat
+│   ├── run.sh                   # 开发模式:uvicorn --reload
+│   └── run-prod.sh              # 生产模式:先构建前端,再单端口托管
+├── frontend/
+│   └── src/
+│       ├── App.tsx              # 路由(hash)+ 全局 overlay
+│       ├── canvas/              # 画布、节点、交互、上下文菜单
+│       ├── menu/                # 首页、顶栏、底栏、任务条、Toast
+│       ├── library/             # 音色库面板
+│       ├── store/               # zustand:canvas / library / tasks / toast / ui
+│       ├── api/                 # 与 /api/* 对应的 fetch 封装
+│       ├── hooks/               # 全局快捷键、文件拖拽
+│       └── utils/               # id、布局、孤儿匹配
+├── projects/                    # 运行时项目数据(已在 .gitignore)
+├── pyproject.toml
+├── uv.lock
+└── .env.example
 ```
+
+## 运行
+
+### 1. 准备环境变量
+
+```bash
+cp .env.example .env
+# 编辑 .env,填入:
+#   ELEVENLABS_API_KEY=sk_xxx
+#   BACKEND_PORT=8000
+```
+
+### 2. 开发模式(前后端分离,Vite 代理 `/api`)
+
+```bash
+# 后端:http://localhost:8000
+cd backend && ./run.sh
+
+# 前端:http://localhost:5173 (vite 已配置 proxy → :8000)
+cd frontend && npm install && npm run dev
+```
+
+打开 `http://localhost:5173` 即可。
+
+### 3. 生产模式(前端构建产物由后端单端口托管)
+
+```bash
+./backend/run-prod.sh
+```
+
+脚本会先 `npm install && npm run build`,随后 uvicorn 在 `BACKEND_HOST:BACKEND_PORT`(默认 `0.0.0.0:8000`)同时提供 `/api/*` 与构建后的 SPA。
+
+### 4. 系统依赖
+
+- **ffmpeg** —— `pydub` 在执行音量/裁剪/拼接时需要,Ubuntu 下 `sudo apt install ffmpeg`。
+- **Python 3.13+** 与 `uv`(已在 `pyproject.toml` 锁定)。
+- **Node.js**(任何能跑 Vite 8 的版本即可)。
+
+## 数据存放
+
+| 内容 | 位置 |
+| --- | --- |
+| 项目文件(画布、生成音频、上传音频) | `projects/<name>/{canvas.json, audio/, uploads/}` |
+| 音色库 | `~/.eleven-canvas/library/library.json` |
+| API Key | 仓库根 `.env`(已 gitignore) |
+
+生成出的音频文件名采用 `<sha256>_<rand>.mp3`,sha 由生成参数(text + voiceId + 参数)规范化后哈希得到,既能去重又能在画布刷新时重新匹配孤儿节点。
+
+## API 速览(`/api/*`)
+
+| 模块 | Method & Path | 说明 |
+| --- | --- | --- |
+| 健康检查 | `GET /api/health` | |
+| 项目 | `GET/POST /api/projects`、`DELETE /api/projects/{name}` | 列表 / 创建 / 删除 |
+| 画布 | `GET/PUT /api/projects/{name}/canvas` | `CanvasDoc` JSON 读写 |
+| 上传 | `POST /api/projects/{name}/uploads` | 上传 mp3/wav/m4a/ogg/flac |
+| 音色库 | `GET /api/library/voices`、`POST /api/library/presets/sync`、`POST /api/library/clone`、`PUT /api/library/voices/{id}/params`、`DELETE /api/library/voices/{id}` | |
+| 生成 | `POST /api/generate/{speech\|music\|music-stream\|music-plan\|music-from-plan\|sfx\|voice-design\|stems}` | |
+| 音频下发 | `GET /api/audio/{project}/{filename}`(支持 `?as=` 重命名)、`POST /api/audio/download-zip` | |
+| 编辑 | `POST /api/edit/{volume\|trim\|clip\|concat}` | |
+
+更多请求/响应字段见 `backend/app/models.py`,或运行后端后访问 `http://localhost:8000/docs`(FastAPI 自动文档)。
+
+## 实现要点
+
+- **路径安全**:`resolve_project_dir` 通过白名单正则 + `is_relative_to` 阻断目录穿越;音频文件名用严格正则区分生成产物与上传文件。
+- **原子落盘**:JSON 与音频均先写 `*.tmp/*.part`,再 `os.replace`,避免半文件。
+- **孤儿匹配**:页面重载后,前端通过 `utils/matchOrphan.ts` 用音频内容哈希把无主音频自动归位到对应文字节点。
+- **CORS**:仅在开发模式生效(`vite :5173 → :8000`),生产由同源 SPA 托管,无跨域。
+- **网络抖动重试**:`voice-design` 等接口对 DNS / 连接错误做了 3 次指数退避。
