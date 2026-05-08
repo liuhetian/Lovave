@@ -201,3 +201,33 @@ class GenerateSfxReq(BaseModel):
 class ProjectInfo(BaseModel):
     name: str
     updatedAt: float
+
+
+# ---------- audio edit ----------
+
+
+class EditVolumeReq(BaseModel):
+    projectName: str
+    filename: str
+    gainDb: float = Field(ge=-24.0, le=24.0)
+
+
+class EditTrimReq(BaseModel):
+    projectName: str
+    filename: str
+    startMs: int = Field(ge=0)
+    endMs: int | None = Field(default=None, ge=0)
+
+
+class EditConcatReq(BaseModel):
+    projectName: str
+    filenames: list[str] = Field(min_length=2)
+    gapMs: int | None = Field(default=0, ge=0, le=5000)
+
+
+class EditClipReq(BaseModel):
+    projectName: str
+    filename: str
+    startMs: int = Field(default=0, ge=0)
+    endMs: int | None = Field(default=None, ge=0)
+    gainDb: float = Field(default=0.0, ge=-24.0, le=24.0)

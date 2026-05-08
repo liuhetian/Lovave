@@ -39,10 +39,13 @@ import {
   ListTree,
   LayoutGrid,
   AudioLines,
+  Combine,
+  SlidersHorizontal,
 } from 'lucide-react'
 import { downloadZip } from '../api/audio'
 import { generateMusicPlan } from '../api/generate'
 import { runStemSeparation } from './nodes/musicActions'
+import { runConcatEdit } from './nodes/editActions'
 
 type DragMode = 'none' | 'pending' | 'pan' | 'marquee' | 'drag'
 
@@ -115,6 +118,27 @@ export function Canvas() {
     const byId = new Map(voices.map((v) => [v.id, { params: v.params }]))
     return findRelated(node, nodes, byId)
   }, [selection, nodes, voices])
+
+  // when 2+ audio nodes are selected, show their concat order.
+  // order = selection iteration order (Set preserves insertion order):
+  //   - ctrl-click adds in click order
+  //   - marquee inserts in spatial (y,x) order at the moment of release
+  // → user always sees the actual order that runConcatEdit will use.
+  const concatOrder = useMemo(() => {
+    const map = new Map<string, number>()
+    if (selection.size < 2) return map
+    const byId = new Map(nodes.map((n) => [n.id, n]))
+    let i = 0
+    for (const id of selection) {
+      const n = byId.get(id)
+      if (n && n.kind === 'audio' && n.filename) {
+        i += 1
+        map.set(id, i)
+      }
+    }
+    if (i < 2) return new Map<string, number>()
+    return map
+  }, [selection, nodes])
 
   const editingNodeId = useUIStore((s) => s.editingNodeId)
   const setEditingNode = useUIStore((s) => s.setEditingNode)
@@ -322,24 +346,46 @@ export function Canvas() {
   }
 
   const onMouseUp = (e: React.MouseEvent) => {
+    // symmetrical with onMouseDown — only left button finishes the drag/click cycle.
+    // right/middle button mouseups must not toggle selection, otherwise a right-click
+    // would consume the previous-left-click's hitNodeId and silently deselect that node
+    // before the context menu even opens.
+    if (e.button !== 0) return
     const state = dragRef.current
     const wasMode = state.mode
     state.mode = 'none'
 
+    // onMouseDown returned early (e.g. clicked on a `data-no-drag` element like
+    // NodeLabel/MiniAudioPlayer controls). Do NOT treat the mouseup as a blank-canvas
+    // click — that would clear selection and unmount the very label the user just clicked.
+    if (wasMode === 'none') {
+      state.hitNodeId = null
+      state.additive = false
+      return
+    }
+
     if (wasMode === 'pan') {
       setViewport({ ...transformRef.current })
+      state.hitNodeId = null
+      state.additive = false
       return
     }
     if (wasMode === 'drag') {
       // already committed via patchNode each move
+      state.hitNodeId = null
+      state.additive = false
       return
     }
     if (wasMode === 'marquee') {
       const m = useUIStore.getState().marquee
       if (m) {
         const allNodes = useCanvasStore.getState().nodes
+        // marquee can't express order — fall back to spatial (y then x)
+        // so that any subsequent ctrl-clicks naturally append after the spatial group.
         const ids = allNodes
           .filter((n) => nodeIntersectsMarquee(m, n))
+          .slice()
+          .sort((a, b) => a.y - b.y || a.x - b.x)
           .map((n) => n.id)
         if (state.additive) {
           const next = new Set(useCanvasStore.getState().selection)
@@ -350,6 +396,8 @@ export function Canvas() {
         }
       }
       setMarquee(null)
+      state.hitNodeId = null
+      state.additive = false
       return
     }
 
@@ -361,6 +409,8 @@ export function Canvas() {
       // also exit any editing state if you click on blank
       if (editingNodeId) setEditingNode(null)
     }
+    state.hitNodeId = null
+    state.additive = false
     void e
   }
 
@@ -409,7 +459,14 @@ export function Canvas() {
       const wasSelected = stateNow.selection.has(id)
       if (!wasSelected) setSelection([id])
       const finalSel = wasSelected ? new Set(stateNow.selection) : new Set([id])
-      const selNodes = stateNow.nodes.filter((n) => finalSel.has(n.id))
+      // iterate finalSel (insertion order) so downstream features that care about
+      // order (e.g. concat) match the badge numbering shown to the user.
+      const byId = new Map(stateNow.nodes.map((n) => [n.id, n]))
+      const selNodes: typeof stateNow.nodes = []
+      for (const sid of finalSel) {
+        const n = byId.get(sid)
+        if (n) selNodes.push(n)
+      }
 
       if (selNodes.length > 1) {
         const speechIds = selNodes
@@ -427,6 +484,11 @@ export function Canvas() {
             exportName:
               (n as { exportName?: string | null }).exportName ?? null,
           }))
+        // concat candidates: order follows the selection (selNodes already in selection order)
+        const concatAudios = selNodes.filter(
+          (n): n is AudioNode =>
+            n.kind === 'audio' && !!(n as AudioNode).filename,
+        )
         const collapsibleNodes = selNodes.filter(
           (n): n is TextNode | AudioNode =>
             n.kind === 'text' || n.kind === 'audio',
@@ -450,6 +512,14 @@ export function Canvas() {
               downloadZip({ projectName, items: audioItems }).catch((err) =>
                 alert(`批量下载失败：${String(err)}`),
               )
+            },
+          },
+          {
+            label: `按顺序拼接 (${concatAudios.length})`,
+            icon: <Combine size={14} />,
+            disabled: concatAudios.length < 2,
+            onClick: () => {
+              void runConcatEdit(concatAudios)
             },
           },
           ...(collapsibleNodes.length > 0
@@ -568,6 +638,17 @@ export function Canvas() {
           icon: <Layers size={14} />,
           onClick: () => {
             void runStemSeparation(audioNode)
+          },
+        })
+      }
+      if (target?.kind === 'audio' && !!target.filename) {
+        const audioNode = target as AudioNode
+        items.push({
+          label: '编辑…',
+          icon: <SlidersHorizontal size={14} />,
+          onClick: () => {
+            useUIStore.getState().openAudioEdit(audioNode.id)
+            patchNode<AudioNode>(audioNode.id, { collapsed: false })
           },
         })
       }
@@ -757,6 +838,7 @@ export function Canvas() {
             node={n}
             selected={selection.has(n.id)}
             highlighted={related.has(n.id)}
+            concatIndex={concatOrder.get(n.id) ?? null}
           />
         ))}
       </div>

@@ -39,6 +39,7 @@ interface UIState {
   batchGenerateNodeIds: string[] | null
   contextMenu: ContextMenuState | null
   compositionPlanCtx: CompositionPlanCtx | null
+  audioEditNodeId: string | null
   toolMode: ToolMode
 
   setEditingNode: (id: string | null) => void
@@ -52,6 +53,8 @@ interface UIState {
   closeBatchGenerateDialog: () => void
   openCompositionPlanDialog: (ctx: CompositionPlanCtx) => void
   closeCompositionPlanDialog: () => void
+  openAudioEdit: (nodeId: string) => void
+  closeAudioEdit: () => void
   showContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void
   hideContextMenu: () => void
   setToolMode: (m: ToolMode) => void
@@ -66,6 +69,7 @@ export const useUIStore = create<UIState>((set, get) => ({
   batchGenerateNodeIds: null,
   contextMenu: null,
   compositionPlanCtx: null,
+  audioEditNodeId: null,
   toolMode: 'select',
 
   setEditingNode: (id) => set({ editingNodeId: id }),
@@ -79,6 +83,8 @@ export const useUIStore = create<UIState>((set, get) => ({
   closeBatchGenerateDialog: () => set({ batchGenerateNodeIds: null }),
   openCompositionPlanDialog: (ctx) => set({ compositionPlanCtx: ctx }),
   closeCompositionPlanDialog: () => set({ compositionPlanCtx: null }),
+  openAudioEdit: (nodeId) => set({ audioEditNodeId: nodeId }),
+  closeAudioEdit: () => set({ audioEditNodeId: null }),
   showContextMenu: (x, y, items) => set({ contextMenu: { x, y, items } }),
   hideContextMenu: () => set({ contextMenu: null }),
   setToolMode: (m) => set({ toolMode: m }),

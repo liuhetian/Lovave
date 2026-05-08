@@ -9,9 +9,15 @@ interface Props {
   node: CanvasNode
   selected: boolean
   highlighted?: boolean
+  concatIndex?: number | null
 }
 
-export function NodeWrapper({ node, selected, highlighted }: Props) {
+export function NodeWrapper({
+  node,
+  selected,
+  highlighted,
+  concatIndex,
+}: Props) {
   const editing = useUIStore((s) => s.editingNodeId === node.id)
   const collapsible = node.kind === 'text' || node.kind === 'audio'
   const collapsed =
@@ -24,6 +30,11 @@ export function NodeWrapper({ node, selected, highlighted }: Props) {
       style={{ left: node.x, top: node.y }}
     >
       {showLabel && <NodeLabel node={node} selected={selected} />}
+      {concatIndex != null && (
+        <div className="absolute -top-2 -left-2 z-10 w-5 h-5 rounded-full bg-blue-500 text-white text-[10px] font-bold flex items-center justify-center shadow ring-2 ring-white tabular-nums">
+          {concatIndex}
+        </div>
+      )}
       <div
         className={`rounded-xl border bg-white shadow-sm ${
           collapsed ? 'px-2.5 py-1.5' : 'px-3 py-2'

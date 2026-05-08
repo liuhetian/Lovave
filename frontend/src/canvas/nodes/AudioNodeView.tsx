@@ -1,7 +1,9 @@
 import { ChevronUp, ChevronDown } from 'lucide-react'
 import type { AudioNode, AudioSubtype } from '../../types'
 import { useCanvasStore } from '../../store/canvasStore'
+import { useUIStore } from '../../store/uiStore'
 import { MiniAudioPlayer } from './MiniAudioPlayer'
+import { AudioEditPanel } from './AudioEditPanel'
 
 interface Props {
   node: AudioNode
@@ -25,6 +27,9 @@ function audioLabel(node: AudioNode): string {
 export function AudioNodeView({ node, collapsed }: Props) {
   const projectName = useCanvasStore((s) => s.projectName)
   const patchNode = useCanvasStore((s) => s.patchNode)
+  const audioEditNodeId = useUIStore((s) => s.audioEditNodeId)
+  const closeAudioEdit = useUIStore((s) => s.closeAudioEdit)
+  const isEditing = audioEditNodeId === node.id
   const url =
     node.filename && projectName
       ? `/api/audio/${encodeURIComponent(projectName)}/${node.filename}`
@@ -87,6 +92,13 @@ export function AudioNodeView({ node, collapsed }: Props) {
           </span>
         </div>
       </div>
+      {isEditing && url && (
+        <AudioEditPanel
+          node={node}
+          url={url}
+          onClose={closeAudioEdit}
+        />
+      )}
     </div>
   )
 }
